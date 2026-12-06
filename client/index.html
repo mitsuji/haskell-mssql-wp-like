@@ -1,0 +1,578 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>wp-like</title>
+  <link rel="stylesheet" href="/css/style.css">
+  <script type="importmap">
+    {
+      "imports": {
+        "vue": "/vendor/vue.esm-browser.prod.js",
+        "vue-router": "/vendor/vue-router.esm-browser.prod.js"
+      }
+    }
+  </script>
+  <script type="module" src="/js/main.js"></script>
+</head>
+<body>
+  <div id="app"><p class="boot">読み込み中…</p></div>
+
+  <!--
+    テンプレート（template: '#tpl-...' で参照する）
+
+    HTML として解析されるので、Vue の単一ファイルコンポーネントとの違いに注意:
+    * 属性名は小文字になる → props はケバブケース（:per-page）
+    * 自己終了タグ（<app-pager />）は使えない → 閉じタグを書く
+  -->
+
+  <!-- ===== アプリ全体 ===== -->
+  <template id="tpl-app">
+    <router-view></router-view>
+    <div class="toasts" aria-live="polite">
+      <div v-for="n in notifications.items" :key="n.id" class="toast" :class="'toast-' + n.kind" role="status">
+        <span>{{ n.message }}</span>
+        <button type="button" class="toast-close" aria-label="閉じる" @click="dismiss(n.id)">×</button>
+      </div>
+    </div>
+  </template>
+
+  <template id="tpl-pager">
+    <nav v-if="pages > 1" class="pager" aria-label="ページ送り">
+      <router-link v-if="page > 1" :to="to(page - 1)" class="pager-link" rel="prev">← 前へ</router-link>
+      <span v-else class="pager-link disabled">← 前へ</span>
+      <span class="pager-info">{{ page }} / {{ pages }} ページ（全 {{ total }} 件）</span>
+      <router-link v-if="page < pages" :to="to(page + 1)" class="pager-link" rel="next">次へ →</router-link>
+      <span v-else class="pager-link disabled">次へ →</span>
+    </nav>
+  </template>
+
+  <template id="tpl-status-badge">
+    <span class="badge" :class="'badge-' + status">{{ label }}</span>
+  </template>
+
+  <!-- ===== 公開側 ===== -->
+  <template id="tpl-public-layout">
+    <div class="site">
+      <header class="site-header">
+        <div class="container site-header-inner">
+          <router-link to="/" class="site-title">wp-like</router-link>
+          <nav class="site-nav">
+            <router-link to="/">ホーム</router-link>
+            <router-link v-if="auth.user" to="/admin" class="site-nav-admin">管理画面</router-link>
+            <router-link v-else to="/login">ログイン</router-link>
+          </nav>
+        </div>
+      </header>
+      <div class="container site-body">
+        <main class="site-main">
+          <router-view></router-view>
+        </main>
+        <aside class="site-sidebar">
+          <section class="widget">
+            <h2 class="widget-title">カテゴリ</h2>
+            <ul v-if="categories.length" class="category-list">
+              <li v-for="c in categories" :key="c.category_id">
+                <router-link :to="{ name: 'category', params: { slug: c.slug } }">{{ c.name }}</router-link>
+                <span class="count">{{ c.published_post_count }}</span>
+              </li>
+            </ul>
+            <p v-else class="muted">カテゴリはまだありません。</p>
+          </section>
+        </aside>
+      </div>
+      <footer class="site-footer">
+        <div class="container">© {{ year }} wp-like</div>
+      </footer>
+    </div>
+  </template>
+
+  <template id="tpl-home">
+    <div class="home">
+      <header v-if="slug" class="archive-header">
+        <p class="archive-label">カテゴリ</p>
+        <h1 class="archive-title">{{ category ? category.name : slug }}</h1>
+        <p v-if="category && category.description" class="archive-description">{{ category.description }}</p>
+      </header>
+
+      <p v-if="state.loading" class="loading">読み込み中…</p>
+      <p v-else-if="state.error" class="alert alert-error">{{ state.error }}</p>
+      <p v-else-if="state.items.length === 0" class="empty">記事はまだありません。</p>
+      <template v-else>
+        <article v-for="post in state.items" :key="post.post_id" class="post-card">
+          <h2 class="post-card-title">
+            <router-link :to="{ name: 'post', params: { slug: post.slug } }">{{ post.title }}</router-link>
+          </h2>
+          <div class="post-meta">
+            <time :datetime="post.published_at">{{ formatDate(post.published_at) }}</time>
+            <span class="post-author">{{ post.author_display_name }}</span>
+            <span class="post-categories">
+              <router-link v-for="c in post.categories" :key="c.category_id"
+                           :to="{ name: 'category', params: { slug: c.slug } }" class="tag">{{ c.name }}</router-link>
+            </span>
+          </div>
+          <p class="post-card-excerpt">{{ summary(post) }}</p>
+          <router-link :to="{ name: 'post', params: { slug: post.slug } }" class="read-more">続きを読む →</router-link>
+        </article>
+        <app-pager :page="state.page" :per-page="state.perPage" :total="state.total"></app-pager>
+      </template>
+    </div>
+  </template>
+
+  <template id="tpl-post">
+    <div>
+      <p v-if="state.loading" class="loading">読み込み中…</p>
+      <div v-else-if="state.notFound" class="not-found">
+        <h1>記事が見つかりません</h1>
+        <p>記事は削除されたか、まだ公開されていない可能性があります。</p>
+        <router-link to="/" class="button">ホームへ戻る</router-link>
+      </div>
+      <p v-else-if="state.error" class="alert alert-error">{{ state.error }}</p>
+      <article v-else class="post">
+        <header class="post-header">
+          <h1 class="post-title">{{ state.post.title }}</h1>
+          <div class="post-meta">
+            <time :datetime="state.post.published_at">{{ formatDate(state.post.published_at) }}</time>
+            <span class="post-author">{{ state.post.author_display_name }}</span>
+            <span class="post-categories">
+              <router-link v-for="c in state.post.categories" :key="c.category_id"
+                           :to="{ name: 'category', params: { slug: c.slug } }" class="tag">{{ c.name }}</router-link>
+            </span>
+          </div>
+        </header>
+        <div class="post-content" v-html="safeContent"></div>
+        <footer class="post-footer">
+          <router-link to="/">← 記事一覧へ</router-link>
+        </footer>
+      </article>
+    </div>
+  </template>
+
+  <template id="tpl-not-found">
+    <div class="not-found">
+      <h1>ページが見つかりません</h1>
+      <p>お探しのページは移動または削除された可能性があります。</p>
+      <router-link to="/" class="button">ホームへ戻る</router-link>
+    </div>
+  </template>
+
+  <!-- ===== ログイン ===== -->
+  <template id="tpl-login">
+    <div class="login-page">
+      <form class="login-box" novalidate @submit.prevent="submit">
+        <router-link to="/" class="login-logo">wp-like</router-link>
+        <h1 class="login-heading">管理画面にログイン</h1>
+        <p v-if="state.error" class="alert alert-error" role="alert">{{ state.error }}</p>
+        <label class="field">
+          <span class="field-label">ログイン名またはメールアドレス</span>
+          <input v-model="form.login" name="login" type="text" autocomplete="username" autofocus>
+        </label>
+        <label class="field">
+          <span class="field-label">パスワード</span>
+          <input v-model="form.password" name="password" type="password" autocomplete="current-password">
+        </label>
+        <button type="submit" class="button button-primary button-block" :disabled="state.submitting">
+          {{ state.submitting ? 'ログイン中…' : 'ログイン' }}
+        </button>
+        <router-link to="/" class="login-back">← サイトへ戻る</router-link>
+      </form>
+    </div>
+  </template>
+
+  <!-- ===== 管理画面 ===== -->
+  <template id="tpl-admin-layout">
+    <div class="admin" :class="{ 'menu-open': menuOpen }">
+      <header class="admin-bar">
+        <button type="button" class="admin-menu-toggle" aria-label="メニュー" @click="menuOpen = !menuOpen">☰</button>
+        <router-link to="/admin" class="admin-brand">wp-like <span>管理画面</span></router-link>
+        <a href="/" class="admin-bar-link" target="_blank" rel="noopener">サイトを表示</a>
+        <div class="admin-bar-user" v-if="auth.user">
+          <span class="admin-bar-name">{{ auth.user.display_name }}</span>
+          <span class="role role-small" :class="'role-' + auth.user.role">{{ roleLabels[auth.user.role] }}</span>
+          <button type="button" class="admin-bar-logout" @click="doLogout">ログアウト</button>
+        </div>
+      </header>
+      <nav class="admin-menu" aria-label="管理メニュー">
+        <router-link :to="{ name: 'admin-posts' }" class="admin-menu-item"
+                     :class="{ active: $route.name && $route.name.startsWith('admin-post') }">記事</router-link>
+        <router-link :to="{ name: 'admin-post-new' }" class="admin-menu-item admin-menu-sub">新規追加</router-link>
+        <router-link :to="{ name: 'admin-categories' }" class="admin-menu-item">カテゴリ</router-link>
+        <router-link v-if="hasRole('admin')" :to="{ name: 'admin-users' }" class="admin-menu-item"
+                     :class="{ active: $route.name && $route.name.startsWith('admin-user') }">ユーザー</router-link>
+        <router-link :to="{ name: 'profile' }" class="admin-menu-item">プロフィール</router-link>
+      </nav>
+      <main class="admin-main">
+        <router-view></router-view>
+      </main>
+    </div>
+  </template>
+
+  <template id="tpl-admin-posts">
+    <div>
+      <div class="page-header">
+        <h1>記事</h1>
+        <router-link :to="{ name: 'admin-post-new' }" class="button button-primary">新規追加</router-link>
+      </div>
+
+      <form class="filters" @submit.prevent="applyFilters">
+        <select v-model="filters.status" name="status" aria-label="状態">
+          <option value="">すべての状態</option>
+          <option value="draft">下書き</option>
+          <option value="published">公開</option>
+          <option value="private">非公開</option>
+        </select>
+        <select v-model="filters.category_id" name="category_id" aria-label="カテゴリ">
+          <option value="">すべてのカテゴリ</option>
+          <option v-for="c in categories" :key="c.category_id" :value="String(c.category_id)">{{ c.name }}</option>
+        </select>
+        <label class="checkbox"><input v-model="filters.mine" type="checkbox" name="mine"> 自分の記事</label>
+        <input v-model="filters.search" type="search" name="search" placeholder="タイトル・本文を検索" aria-label="検索">
+        <button type="submit" class="button">絞り込み</button>
+        <button v-if="hasFilters" type="button" class="button button-link" @click="resetFilters">解除</button>
+      </form>
+
+      <p v-if="state.error" class="alert alert-error">{{ state.error }}</p>
+      <div class="table-wrap">
+        <table class="table" :class="{ 'is-loading': state.loading }">
+          <thead>
+            <tr><th>タイトル</th><th>著者</th><th>カテゴリ</th><th>状態</th><th>日時</th></tr>
+          </thead>
+          <tbody>
+            <tr v-if="!state.loading && state.items.length === 0">
+              <td colspan="5" class="empty">{{ hasFilters ? '条件に合う記事はありません。' : '記事はまだありません。' }}</td>
+            </tr>
+            <tr v-for="post in state.items" :key="post.post_id">
+              <td class="cell-title">
+                <router-link :to="{ name: 'admin-post-edit', params: { id: String(post.post_id) } }">{{ post.title }}</router-link>
+                <div class="cell-sub">/{{ post.slug }}</div>
+              </td>
+              <td>{{ post.author_display_name }}</td>
+              <td><span v-for="c in post.categories" :key="c.category_id" class="tag">{{ c.name }}</span></td>
+              <td>
+                <status-badge :status="post.status"></status-badge>
+                <span v-if="!canEditPost(post)" class="cell-sub">閲覧のみ</span>
+              </td>
+              <td class="cell-date">
+                <div v-if="post.published_at">公開 {{ formatDateTime(post.published_at) }}</div>
+                <div class="cell-sub">更新 {{ formatDateTime(post.updated_at) }}</div>
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <app-pager :page="state.page" :per-page="state.perPage" :total="state.total"></app-pager>
+    </div>
+  </template>
+
+  <template id="tpl-admin-post-edit">
+    <div>
+      <div class="page-header">
+        <h1>{{ isNew ? '新しい記事' : '記事の編集' }}</h1>
+        <router-link :to="{ name: 'admin-posts' }" class="button button-link">← 記事一覧</router-link>
+      </div>
+
+      <p v-if="state.loading" class="loading">読み込み中…</p>
+      <p v-else-if="state.loadError" class="alert alert-error">{{ state.loadError }}</p>
+      <form v-else class="editor" novalidate @submit.prevent="save">
+        <div class="editor-main">
+          <p v-if="readOnly" class="alert alert-info">この記事はほかのユーザーの記事なので、閲覧のみできます。</p>
+          <p v-if="state.error" class="alert alert-error" role="alert">{{ state.error }}</p>
+          <fieldset :disabled="readOnly" class="plain">
+            <label class="field">
+              <span class="field-label">タイトル</span>
+              <input v-model="form.title" name="title" type="text" class="input-title" placeholder="タイトルを入力"
+                     :class="{ invalid: errors.title }">
+              <span v-if="errors.title" class="field-error">{{ errors.title }}</span>
+            </label>
+            <label class="field">
+              <span class="field-label">スラッグ（URL）</span>
+              <span class="input-group">
+                <span class="input-prefix">/posts/</span>
+                <input v-model="form.slug" name="slug" type="text" placeholder="my-first-post"
+                       :class="{ invalid: errors.slug }" @input="slugTouched = true">
+              </span>
+              <span v-if="errors.slug" class="field-error">{{ errors.slug }}</span>
+              <span v-else class="field-help">英小文字・数字・ハイフン。英数字のタイトルなら自動で入ります。</span>
+            </label>
+            <label class="field">
+              <span class="field-label">本文（HTML）</span>
+              <textarea v-model="form.content" name="content" rows="16" class="input-content"
+                        placeholder="&lt;p&gt;本文&lt;/p&gt;"></textarea>
+            </label>
+            <label class="field">
+              <span class="field-label">抜粋</span>
+              <textarea v-model="form.excerpt" name="excerpt" rows="3" placeholder="省略すると本文の先頭を表示します"></textarea>
+            </label>
+          </fieldset>
+        </div>
+
+        <div class="editor-side">
+          <section class="panel">
+            <h2 class="panel-title">公開</h2>
+            <fieldset :disabled="readOnly" class="plain">
+              <label class="field">
+                <span class="field-label">状態</span>
+                <select v-model="form.status" name="status">
+                  <option value="draft">下書き</option>
+                  <option value="published">公開</option>
+                  <option value="private">非公開</option>
+                </select>
+              </label>
+              <label class="field">
+                <span class="field-label">公開日時</span>
+                <input v-model="form.published_at" name="published_at" type="datetime-local">
+                <span class="field-help">空のまま公開すると現在の日時。未来の日時なら予約投稿。</span>
+              </label>
+            </fieldset>
+            <dl v-if="post" class="meta-list">
+              <dt>著者</dt><dd>{{ post.author_display_name }}</dd>
+              <dt>作成</dt><dd>{{ formatDateTime(post.created_at) }}</dd>
+              <dt>更新</dt><dd>{{ formatDateTime(post.updated_at) }}</dd>
+            </dl>
+            <div class="panel-actions" v-if="!readOnly">
+              <button v-if="post" type="button" class="button button-danger-link" @click="remove">削除</button>
+              <a v-if="post && post.status === 'published'" :href="'/posts/' + post.slug" target="_blank"
+                 rel="noopener" class="button button-link">記事を表示</a>
+              <button type="submit" class="button button-primary" :disabled="state.saving">
+                {{ state.saving ? '保存中…' : (isNew ? '作成' : '保存') }}
+              </button>
+            </div>
+          </section>
+
+          <section class="panel">
+            <h2 class="panel-title">カテゴリ</h2>
+            <fieldset :disabled="readOnly" class="plain">
+              <label v-for="c in categories" :key="c.category_id" class="checkbox">
+                <input v-model="form.category_ids" type="checkbox" name="category_ids" :value="c.category_id">
+                {{ c.name }}
+              </label>
+            </fieldset>
+            <p class="field-help">選ばなければ「未分類」になります。</p>
+          </section>
+        </div>
+      </form>
+    </div>
+  </template>
+
+  <template id="tpl-admin-categories">
+    <div>
+      <div class="page-header"><h1>カテゴリ</h1></div>
+      <div class="split">
+        <section v-if="canManage" class="panel split-form">
+          <h2 class="panel-title">{{ form.id === null ? '新しいカテゴリ' : 'カテゴリの編集' }}</h2>
+          <form novalidate @submit.prevent="save">
+            <p v-if="state.error" class="alert alert-error" role="alert">{{ state.error }}</p>
+            <label class="field">
+              <span class="field-label">名前</span>
+              <input v-model="form.name" name="name" type="text" :class="{ invalid: errors.name }">
+              <span v-if="errors.name" class="field-error">{{ errors.name }}</span>
+            </label>
+            <label class="field">
+              <span class="field-label">スラッグ</span>
+              <input v-model="form.slug" name="slug" type="text" :class="{ invalid: errors.slug }" @input="slugTouched = true">
+              <span v-if="errors.slug" class="field-error">{{ errors.slug }}</span>
+              <span v-else class="field-help">URL に使います（/category/スラッグ）。</span>
+            </label>
+            <label class="field">
+              <span class="field-label">説明</span>
+              <textarea v-model="form.description" name="description" rows="3"></textarea>
+            </label>
+            <div class="form-actions">
+              <button type="submit" class="button button-primary" :disabled="state.saving">
+                {{ form.id === null ? '追加' : '保存' }}
+              </button>
+              <button v-if="form.id !== null" type="button" class="button button-link" @click="reset">キャンセル</button>
+            </div>
+          </form>
+        </section>
+
+        <div class="split-list">
+          <p v-if="!canManage" class="alert alert-info">カテゴリの追加・編集は編集者と管理者だけができます。</p>
+          <p v-if="state.loadError" class="alert alert-error">{{ state.loadError }}</p>
+          <div class="table-wrap">
+            <table class="table" :class="{ 'is-loading': state.loading }">
+              <thead>
+                <tr><th>名前</th><th>スラッグ</th><th class="num">記事</th><th class="num">公開</th><th v-if="canManage"></th></tr>
+              </thead>
+              <tbody>
+                <tr v-for="c in list" :key="c.category_id" :class="{ selected: form.id === c.category_id }">
+                  <td class="cell-title">
+                    {{ c.name }}
+                    <div v-if="c.description" class="cell-sub">{{ c.description }}</div>
+                  </td>
+                  <td><code>{{ c.slug }}</code></td>
+                  <td class="num">{{ c.post_count }}</td>
+                  <td class="num">{{ c.published_post_count }}</td>
+                  <td v-if="canManage" class="cell-actions">
+                    <button type="button" class="button button-small" @click="edit(c)">編集</button>
+                    <button v-if="c.slug !== 'uncategorized'" type="button" class="button button-small button-danger-link"
+                            @click="remove(c)">削除</button>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </div>
+  </template>
+
+  <template id="tpl-admin-users">
+    <div>
+      <div class="page-header">
+        <h1>ユーザー</h1>
+        <router-link :to="{ name: 'admin-user-new' }" class="button button-primary">新規追加</router-link>
+      </div>
+      <p v-if="state.error" class="alert alert-error">{{ state.error }}</p>
+      <div class="table-wrap">
+        <table class="table" :class="{ 'is-loading': state.loading }">
+          <thead>
+            <tr><th>ログイン名</th><th>表示名</th><th>メールアドレス</th><th>権限</th><th>状態</th><th>登録日時</th></tr>
+          </thead>
+          <tbody>
+            <tr v-for="u in state.items" :key="u.user_id">
+              <td class="cell-title">
+                <router-link :to="{ name: 'admin-user-edit', params: { id: String(u.user_id) } }">{{ u.login_name }}</router-link>
+                <span v-if="auth.user && u.user_id === auth.user.user_id" class="cell-sub">（あなた）</span>
+              </td>
+              <td>{{ u.display_name }}</td>
+              <td>{{ u.email }}</td>
+              <td><span class="role" :class="'role-' + u.role">{{ roleLabels[u.role] }}</span></td>
+              <td><span :class="u.is_active ? 'state-active' : 'state-inactive'">{{ u.is_active ? '有効' : '無効' }}</span></td>
+              <td class="cell-date">{{ formatDateTime(u.created_at) }}</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <app-pager :page="state.page" :per-page="state.perPage" :total="state.total"></app-pager>
+    </div>
+  </template>
+
+  <template id="tpl-admin-user-edit">
+    <div>
+      <div class="page-header">
+        <h1>{{ isNew ? '新しいユーザー' : 'ユーザーの編集' }}</h1>
+        <router-link :to="{ name: 'admin-users' }" class="button button-link">← ユーザー一覧</router-link>
+      </div>
+      <p v-if="state.loading" class="loading">読み込み中…</p>
+      <p v-else-if="state.loadError" class="alert alert-error">{{ state.loadError }}</p>
+      <div v-else class="stack">
+        <section class="panel narrow">
+          <h2 class="panel-title">基本情報</h2>
+          <form novalidate @submit.prevent="save">
+            <p v-if="state.error" class="alert alert-error" role="alert">{{ state.error }}</p>
+            <label class="field">
+              <span class="field-label">ログイン名</span>
+              <input v-model="form.login_name" name="login_name" type="text" :disabled="!isNew"
+                     autocomplete="off" :class="{ invalid: errors.login_name }">
+              <span v-if="errors.login_name" class="field-error">{{ errors.login_name }}</span>
+              <span v-else-if="!isNew" class="field-help">ログイン名は変更できません。</span>
+            </label>
+            <label class="field">
+              <span class="field-label">メールアドレス</span>
+              <input v-model="form.email" name="email" type="email" autocomplete="off" :class="{ invalid: errors.email }">
+              <span v-if="errors.email" class="field-error">{{ errors.email }}</span>
+            </label>
+            <label class="field">
+              <span class="field-label">表示名</span>
+              <input v-model="form.display_name" name="display_name" type="text" :class="{ invalid: errors.display_name }">
+              <span v-if="errors.display_name" class="field-error">{{ errors.display_name }}</span>
+            </label>
+            <label v-if="isNew" class="field">
+              <span class="field-label">パスワード</span>
+              <input v-model="form.password" name="password" type="password" autocomplete="new-password"
+                     :class="{ invalid: errors.password }">
+              <span v-if="errors.password" class="field-error">{{ errors.password }}</span>
+              <span v-else class="field-help">8 文字以上</span>
+            </label>
+            <label class="field">
+              <span class="field-label">権限</span>
+              <select v-model="form.role" name="role">
+                <option value="author">投稿者（自分の記事だけ編集）</option>
+                <option value="editor">編集者（すべての記事とカテゴリ）</option>
+                <option value="admin">管理者（ユーザー管理も）</option>
+              </select>
+            </label>
+            <label v-if="!isNew" class="checkbox">
+              <input v-model="form.is_active" type="checkbox" name="is_active"> 有効（無効にするとログインできません）
+            </label>
+            <div class="form-actions">
+              <button type="submit" class="button button-primary" :disabled="state.saving">{{ isNew ? '作成' : '保存' }}</button>
+            </div>
+          </form>
+        </section>
+
+        <section v-if="!isNew" class="panel narrow">
+          <h2 class="panel-title">パスワードの再設定</h2>
+          <form novalidate @submit.prevent="resetPassword">
+            <p v-if="reset.error" class="alert alert-error" role="alert">{{ reset.error }}</p>
+            <label class="field">
+              <span class="field-label">新しいパスワード</span>
+              <input v-model="reset.password" name="new_password" type="password" autocomplete="new-password">
+              <span class="field-help">8 文字以上。ログイン中のセッションは無効になります。</span>
+            </label>
+            <div class="form-actions">
+              <button type="submit" class="button" :disabled="reset.saving">再設定</button>
+            </div>
+          </form>
+        </section>
+
+        <section v-if="!isNew && !isSelf" class="panel narrow panel-danger">
+          <h2 class="panel-title">ユーザーの削除</h2>
+          <p v-if="removal.error" class="alert alert-error" role="alert">{{ removal.error }}</p>
+          <label class="field">
+            <span class="field-label">記事の引き継ぎ先</span>
+            <select v-model="removal.reassignTo" name="reassign_to">
+              <option value="">（記事がなければ不要）</option>
+              <option v-for="o in others" :key="o.user_id" :value="String(o.user_id)">{{ o.display_name }}（{{ o.login_name }}）</option>
+            </select>
+          </label>
+          <div class="form-actions">
+            <button type="button" class="button button-danger" @click="remove">このユーザーを削除</button>
+          </div>
+        </section>
+      </div>
+    </div>
+  </template>
+
+  <template id="tpl-profile">
+    <div>
+      <div class="page-header"><h1>プロフィール</h1></div>
+      <div class="stack">
+        <section class="panel narrow" v-if="auth.user">
+          <h2 class="panel-title">あなたの情報</h2>
+          <dl class="meta-list">
+            <dt>ログイン名</dt><dd>{{ auth.user.login_name }}</dd>
+            <dt>表示名</dt><dd>{{ auth.user.display_name }}</dd>
+            <dt>メールアドレス</dt><dd>{{ auth.user.email }}</dd>
+            <dt>権限</dt><dd><span class="role" :class="'role-' + auth.user.role">{{ roleLabels[auth.user.role] }}</span></dd>
+            <dt>登録日時</dt><dd>{{ formatDateTime(auth.user.created_at) }}</dd>
+          </dl>
+        </section>
+        <section class="panel narrow">
+          <h2 class="panel-title">パスワードの変更</h2>
+          <form novalidate @submit.prevent="changePassword">
+            <p v-if="state.error" class="alert alert-error" role="alert">{{ state.error }}</p>
+            <label class="field">
+              <span class="field-label">現在のパスワード</span>
+              <input v-model="form.current" name="current_password" type="password" autocomplete="current-password">
+            </label>
+            <label class="field">
+              <span class="field-label">新しいパスワード</span>
+              <input v-model="form.next" name="new_password" type="password" autocomplete="new-password">
+              <span class="field-help">8 文字以上。ほかの端末ではログアウトされます。</span>
+            </label>
+            <label class="field">
+              <span class="field-label">新しいパスワード（確認）</span>
+              <input v-model="form.confirm" name="confirm_password" type="password" autocomplete="new-password">
+            </label>
+            <div class="form-actions">
+              <button type="submit" class="button button-primary" :disabled="state.saving">変更</button>
+            </div>
+          </form>
+        </section>
+      </div>
+    </div>
+  </template>
+</body>
+</html>

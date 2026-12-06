@@ -50,6 +50,7 @@ import Web.Scotty
   , queryParamMaybe
   , request
   , scottyApp
+  , setHeader
   , setMaxRequestBodySize
   , status
   , throw
@@ -246,7 +247,11 @@ routes env hasStatic = do
     let index = env.config.staticDir </> "index.html"
     hasIndex <- liftIO (doesFileExist index)
     if take 1 (pathInfo req) /= ["api"] && requestMethod req `elem` [methodGet, methodHead] && hasIndex
-      then status status200 >> file index
+      then do
+        status status200
+        setHeader "Content-Type" "text/html; charset=utf-8"
+        setHeader "Cache-Control" "no-cache"
+        file index
       else throw (notFound "not found.")
 
 ------------------------------------------------------------------------------
