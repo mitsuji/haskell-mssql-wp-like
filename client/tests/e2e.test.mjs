@@ -158,8 +158,13 @@ describe('管理画面（admin）', () => {
     await page.locator('.alert-error', { hasText: 'このカテゴリ名はすでに使われています。' }).waitFor();
     await page.fill('input[name=name]', '');
     await page.fill('input[name=slug]', '');
+    await page.locator('tr', { hasText: 'uncategorized' }).getByRole('button', { name: '編集' }).click();
+    assert.ok(await page.locator('input[name=slug]').isDisabled()); // 「未分類」のスラッグは変更できない
+    assert.equal(await page.locator('tr', { hasText: 'uncategorized' }).getByRole('button', { name: '削除' }).count(), 0);
+    await page.click('button:has-text("キャンセル")');
     await closeToasts(page);
     await page.locator('tr', { hasText: 'daily-life' }).getByRole('button', { name: '編集' }).click();
+    assert.ok(!(await page.locator('input[name=slug]').isDisabled()));
     await shot('categories', 'カテゴリ（admin）', '一覧の行の「編集」で左のフォームに読み込む。スラッグは英語の名前から自動で作る。重複などのエラーはフォームに表示。');
     await page.click('button:has-text("キャンセル")');
   });

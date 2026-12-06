@@ -369,8 +369,10 @@
             </label>
             <label class="field">
               <span class="field-label">スラッグ</span>
-              <input v-model="form.slug" name="slug" type="text" :class="{ invalid: errors.slug }" @input="slugTouched = true">
+              <input v-model="form.slug" name="slug" type="text" :class="{ invalid: errors.slug }"
+                     :disabled="isDefault" @input="slugTouched = true">
               <span v-if="errors.slug" class="field-error">{{ errors.slug }}</span>
+              <span v-else-if="isDefault" class="field-help">「未分類」のスラッグは変更できません（名前と説明は変更できます）。</span>
               <span v-else class="field-help">URL に使います（/category/スラッグ）。</span>
             </label>
             <label class="field">

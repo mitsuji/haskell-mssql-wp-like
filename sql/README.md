@@ -196,7 +196,7 @@ users ─┬─< sessions
 | `session_purge_expired` | — | なし |
 | `category_list` | — | category 行 + post_count, published_post_count |
 | `category_create` | name, slug, description | category 行 |
-| `category_update` | category_id, name, slug, description | category 行 |
+| `category_update` | category_id, name, slug, description | category 行（「未分類」のスラッグは変更できない: 50005） |
 | `category_delete` | category_id | なし（「未分類」は削除できない: 50005） |
 | `post_create` | actor_user_id, title, slug, excerpt, content, status, published_at, category_ids | post 行 |
 | `post_update` | actor_user_id, post_id, title, slug, excerpt, content, status, published_at, category_ids（NULL なら変更しない） | post 行 |
@@ -229,4 +229,4 @@ users ─┬─< sessions
 | 50002 | 重複（ログイン名・メール・スラッグ・カテゴリ名） |
 | 50003 | 対象が存在しない |
 | 50004 | 権限がない |
-| 50005 | 状態の競合（最後の admin、記事を持つユーザーの削除、「未分類」カテゴリの削除 など） |
+| 50005 | 状態の競合（最後の admin、記事を持つユーザーの削除、「未分類」カテゴリの削除・スラッグ変更 など） |

@@ -489,6 +489,8 @@ GO
 
 ------------------------------------------------------------------------------
 -- category_update : カテゴリを更新して行を返す
+--   「未分類」(slug = 'uncategorized') のスラッグは変更できない (50005)。名前・説明は変更できる。
+--   post_create / post_update が既定のカテゴリをこのスラッグで探すので。
 ------------------------------------------------------------------------------
 CREATE OR ALTER PROCEDURE category_update
     @category_id int,
@@ -508,6 +510,9 @@ BEGIN
         THROW 50001, N'slug is invalid.', 1;
     IF NOT EXISTS (SELECT 1 FROM categories WHERE category_id = @category_id)
         THROW 50003, N'category not found.', 1;
+    IF @slug <> 'uncategorized'
+       AND EXISTS (SELECT 1 FROM categories WHERE category_id = @category_id AND slug = 'uncategorized')
+        THROW 50005, N'the slug of the default category cannot be changed.', 1;
     IF EXISTS (SELECT 1 FROM categories WHERE name = @name AND category_id <> @category_id)
         THROW 50002, N'category name already exists.', 1;
     IF EXISTS (SELECT 1 FROM categories WHERE slug = @slug AND category_id <> @category_id)

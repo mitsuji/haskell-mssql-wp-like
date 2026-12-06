@@ -94,6 +94,8 @@ check "不正なスラッグは 400" 400 '.error == "bad_request"'
 UNCAT_ID="$(curl -s "$BASE_URL/api/categories" | jq '.[] | select(.slug == "uncategorized") | .category_id')"
 req admin DELETE "/api/admin/categories/$UNCAT_ID"
 check "「未分類」カテゴリは削除できない" 409 '.message == "the default category cannot be deleted."'
+req admin PUT "/api/admin/categories/$UNCAT_ID" '{"name":"未分類","slug":"misc"}'
+check "「未分類」のスラッグは変更できない" 409 '.message == "the slug of the default category cannot be changed."'
 
 echo "# 記事（admin）"
 req admin POST /api/admin/posts "{\"title\":\"管理者の記事\",\"slug\":\"admin-$SUFFIX\",\"content\":\"<p>本文</p>\",\"status\":\"published\",\"category_ids\":[$TECH_ID]}"

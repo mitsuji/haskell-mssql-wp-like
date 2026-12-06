@@ -128,6 +128,37 @@ BEGIN
 END;
 GO
 
+-- 「未分類」のスラッグは変更できない（記事の既定のカテゴリをスラッグで探すため）
+CREATE PROCEDURE test_categories.[test category_update rejects changing the slug of uncategorized]
+AS
+BEGIN
+    DECLARE @uncat int;
+    EXEC test_util.add_category N'未分類', 'uncategorized', @uncat OUTPUT;
+
+    EXEC tSQLt.ExpectException @ExpectedErrorNumber = 50005;
+    EXECUTE AS USER = N'app_reader';
+    EXEC app.category_update @uncat, N'未分類', 'misc';
+END;
+GO
+
+-- 「未分類」でも名前と説明は変更できる
+CREATE PROCEDURE test_categories.[test category_update allows renaming uncategorized]
+AS
+BEGIN
+    DECLARE @uncat int, @actual test_util.category_row;
+    EXEC test_util.add_category N'未分類', 'uncategorized', @uncat OUTPUT;
+
+    EXECUTE AS USER = N'app_reader';
+    INSERT INTO @actual EXEC app.category_update @uncat, N'その他', 'uncategorized', N'説明';
+    REVERT;
+
+    DECLARE @name nvarchar(100), @slug varchar(200);
+    SELECT @name = name, @slug = slug FROM app.categories WHERE category_id = @uncat;
+    EXEC tSQLt.AssertEqualsString N'その他', @name;
+    EXEC tSQLt.AssertEqualsString 'uncategorized', @slug;
+END;
+GO
+
 CREATE PROCEDURE test_categories.[test category_update rejects a slug used by another category]
 AS
 BEGIN

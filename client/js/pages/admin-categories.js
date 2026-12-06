@@ -19,6 +19,8 @@ export const AdminCategoriesPage = {
     const errors = reactive({ name: '', slug: '' });
     const slugTouched = ref(false);
     const canManage = computed(() => hasRole('admin', 'editor'));
+    // 「未分類」は記事の既定のカテゴリ。スラッグは変更できない（DB でも禁止している）
+    const isDefault = computed(() => form.id !== null && list.value.some((c) => c.category_id === form.id && c.slug === 'uncategorized'));
 
     async function load() {
       state.loading = true;
@@ -91,6 +93,6 @@ export const AdminCategoriesPage = {
       }
     }
 
-    return { list, state, form, errors, slugTouched, canManage, edit, reset, save, remove };
+    return { list, state, form, errors, slugTouched, canManage, isDefault, edit, reset, save, remove };
   },
 };
