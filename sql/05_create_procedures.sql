@@ -11,6 +11,11 @@
  *   - 結果は 0 個または 1 個の結果セットで返す（出力パラメータ・戻り値は使わない）。
  *   - 一覧系は最後の列に total_count（ページングなしの総件数）を付ける。
  *   - トランザクションを張るものは TRY/CATCH で囲み、エラー時はロールバックして再スローする。
+ *     呼び出し側がすでにトランザクションを開始している場合（tSQLt のテストや、
+ *     複数のストアドをまとめて呼ぶ場合）は入れ子にせずセーブポイントを使い、
+ *     自分が開始したトランザクションだけを自分でロールバックする。
+ *     （XACT_ABORT ON なのでエラー時は外側もコミット不能になる。外側のロールバックは
+ *       呼び出し側が行う。@@TRANCOUNT は呼び出し前後で変わらない。）
  *   - DB は READ_COMMITTED_SNAPSHOT ON。読み取りにロックヒント (NOLOCK など) は付けない。
  *     ロックヒントを使うのは、行をまたぐ不変条件（最後の admin）を守る箇所だけ。
  *   - 業務エラーは THROW で返す。Haskell 側はエラー番号で判別する。
@@ -112,8 +117,11 @@ BEGIN
     IF @role IS NULL OR @role NOT IN ('admin', 'editor', 'author')
         THROW 50001, N'role is invalid.', 1;
 
+    DECLARE @outer_trancount int = @@TRANCOUNT;
+
     BEGIN TRY
-        BEGIN TRANSACTION;
+        IF @outer_trancount = 0 BEGIN TRANSACTION;
+        ELSE SAVE TRANSACTION sp_user_update;
 
         DECLARE @cur_role varchar(20);
         DECLARE @cur_active bit;
@@ -142,10 +150,17 @@ BEGIN
         IF @is_active = 0
             DELETE FROM sessions WHERE user_id = @user_id;
 
-        COMMIT TRANSACTION;
+        IF @outer_trancount = 0 COMMIT TRANSACTION;
     END TRY
     BEGIN CATCH
-        IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
+        IF @outer_trancount = 0
+        BEGIN
+            IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
+        END
+        ELSE IF XACT_STATE() = 1
+        BEGIN
+            ROLLBACK TRANSACTION sp_user_update;
+        END;
         THROW;
     END CATCH;
 
@@ -168,8 +183,11 @@ BEGIN
     IF NULLIF(@password_hash, '') IS NULL
         THROW 50001, N'password_hash is required.', 1;
 
+    DECLARE @outer_trancount int = @@TRANCOUNT;
+
     BEGIN TRY
-        BEGIN TRANSACTION;
+        IF @outer_trancount = 0 BEGIN TRANSACTION;
+        ELSE SAVE TRANSACTION sp_user_set_password;
 
         UPDATE users
         SET password_hash = @password_hash,
@@ -181,10 +199,17 @@ BEGIN
 
         DELETE FROM sessions WHERE user_id = @user_id;
 
-        COMMIT TRANSACTION;
+        IF @outer_trancount = 0 COMMIT TRANSACTION;
     END TRY
     BEGIN CATCH
-        IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
+        IF @outer_trancount = 0
+        BEGIN
+            IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
+        END
+        ELSE IF XACT_STATE() = 1
+        BEGIN
+            ROLLBACK TRANSACTION sp_user_set_password;
+        END;
         THROW;
     END CATCH;
 END;
@@ -264,8 +289,11 @@ BEGIN
     IF @reassign_to_user_id = @user_id
         THROW 50001, N'reassign_to_user_id must be a different user.', 1;
 
+    DECLARE @outer_trancount int = @@TRANCOUNT;
+
     BEGIN TRY
-        BEGIN TRANSACTION;
+        IF @outer_trancount = 0 BEGIN TRANSACTION;
+        ELSE SAVE TRANSACTION sp_user_delete;
 
         DECLARE @role varchar(20);
         DECLARE @is_active bit;
@@ -296,10 +324,17 @@ BEGIN
 
         DELETE FROM users WHERE user_id = @user_id;  -- sessions は ON DELETE CASCADE
 
-        COMMIT TRANSACTION;
+        IF @outer_trancount = 0 COMMIT TRANSACTION;
     END TRY
     BEGIN CATCH
-        IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
+        IF @outer_trancount = 0
+        BEGIN
+            IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
+        END
+        ELSE IF XACT_STATE() = 1
+        BEGIN
+            ROLLBACK TRANSACTION sp_user_delete;
+        END;
         THROW;
     END CATCH;
 END;
@@ -566,8 +601,11 @@ BEGIN
     IF @status = 'published' AND @published_at IS NULL
         SET @published_at = SYSUTCDATETIME();
 
+    DECLARE @outer_trancount int = @@TRANCOUNT;
+
     BEGIN TRY
-        BEGIN TRANSACTION;
+        IF @outer_trancount = 0 BEGIN TRANSACTION;
+        ELSE SAVE TRANSACTION sp_post_create;
 
         DECLARE @post_id int;
 
@@ -579,10 +617,17 @@ BEGIN
         INSERT INTO post_categories (post_id, category_id)
         SELECT @post_id, category_id FROM @cats;
 
-        COMMIT TRANSACTION;
+        IF @outer_trancount = 0 COMMIT TRANSACTION;
     END TRY
     BEGIN CATCH
-        IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
+        IF @outer_trancount = 0
+        BEGIN
+            IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
+        END
+        ELSE IF XACT_STATE() = 1
+        BEGIN
+            ROLLBACK TRANSACTION sp_post_create;
+        END;
         THROW;
     END CATCH;
 
@@ -645,8 +690,11 @@ BEGIN
             SELECT category_id FROM categories WHERE slug = 'uncategorized';
     END
 
+    DECLARE @outer_trancount int = @@TRANCOUNT;
+
     BEGIN TRY
-        BEGIN TRANSACTION;
+        IF @outer_trancount = 0 BEGIN TRANSACTION;
+        ELSE SAVE TRANSACTION sp_post_delete;
 
         UPDATE posts
         SET title        = @title,
@@ -667,10 +715,17 @@ BEGIN
             SELECT @post_id, category_id FROM @cats;
         END
 
-        COMMIT TRANSACTION;
+        IF @outer_trancount = 0 COMMIT TRANSACTION;
     END TRY
     BEGIN CATCH
-        IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
+        IF @outer_trancount = 0
+        BEGIN
+            IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
+        END
+        ELSE IF XACT_STATE() = 1
+        BEGIN
+            ROLLBACK TRANSACTION sp_post_delete;
+        END;
         THROW;
     END CATCH;
 

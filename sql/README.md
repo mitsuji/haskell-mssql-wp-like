@@ -12,6 +12,7 @@ WordPress 代替ブログの DB 定義。最小限のユーザー管理と記事
 | `04_create_functions.sql` | 関数（インライン TVF） | 冪等 (`CREATE OR ALTER`) |
 | `05_create_procedures.sql` | ストアドプロシージャ | 冪等 (`CREATE OR ALTER`) |
 | `setup.sh` | 上記を sqlcmd で順に実行 | |
+| `tests/` | tSQLt の単体テスト（下記「単体テスト」） | |
 
 ## ユーザーとスキーマ
 
@@ -56,50 +57,69 @@ Web アプリの方針:
 
 一意性（ログイン名・スラッグなど）は、事前チェック（50002）とユニーク制約の二段構えのまま。同時に同じ値を登録するとまれに事前チェックをすり抜け、制約違反（2627）になる。Haskell 側では 2627 / 2601 も 50002 と同じく「重複」として扱う。
 
-## 単体テスト（tSQLt）の方針
+## 単体テスト（tSQLt）
 
-テストは `app_owner` として実行し、テスト対象のストアドを呼ぶ直前だけ `app_reader` に切り替える。
+`tests/` にストアドと関数の単体テストがある。テスト用の DB にだけ tSQLt を入れて実行する。
 
-```sql
--- 実行（dbo / sysadmin のセッションから）
-EXECUTE AS USER = 'app_owner';
-EXEC tSQLt.RunAll;
-REVERT;
+```bash
+export SQLCMDSERVER=localhost SQLCMDUSER=sa SQLCMDPASSWORD='...'
+./setup.sh                    # DB 構築
+tests/install_tsqlt.sh        # tSQLt 導入（tsqlt.org から取得。初回のみ）
+tests/run_tests.sh            # テストを読み込んで全件実行（失敗があれば終了コード 1）
+tests/run_tests.sh test_posts # テストクラスを指定して実行
 ```
 
+| ファイル | 内容 |
+|---|---|
+| `install_tsqlt.sh` | tSQLt の導入。公式の `PrepareServer.sql`（CLR の有効化と署名用の鍵。サーバー単位）と `tSQLt.class.sql` を流し、`00_grant_tsqlt.sql` で `app_owner` に権限を付ける |
+| `run_tests.sh` | `01_test_util.sql` と `NN_test_*.sql` を読み込み、`app_owner` として `tSQLt.RunAll` を実行 |
+| `01_test_util.sql` | 共通部品（スキーマ `test_util`）。結果セットを受け取るテーブル型、FakeTable とテストデータ投入のヘルパー |
+| `10_test_functions.sql` | `fn_is_valid_slug` / `fn_can_edit_post` / `fn_user_rows` / `fn_post_rows` |
+| `20_test_users.sql` | `user_*` と、呼び出し側のトランザクションの扱い |
+| `30_test_sessions.sql` | `session_*` |
+| `40_test_categories.sql` | `category_*` |
+| `50_test_posts.sql` | `post_*` |
+| `60_test_security.sql` | `app_reader` と `app_web_role` の権限 |
+
+### 書き方
+
+テストは `app_owner` として実行し、テスト対象を呼ぶところだけ `app_reader` に切り替える。
+
 ```sql
-CREATE PROCEDURE test_posts.[test post_create は未分類を既定にする]
+CREATE PROCEDURE test_posts.[test post_create links the given categories once each]
 AS
 BEGIN
-    -- 準備は app_owner のまま（FakeTable や INSERT ができる）
-    EXEC tSQLt.FakeTable 'app.posts', @Identity = 1;
-    ...
+    -- 準備は app_owner のまま（SetUp で test_util.fake_tables 済み）
+    DECLARE @author int = ...;
+    DECLARE @actual test_util.post_row;          -- 結果セットの型
 
-    -- テスト対象の呼び出しだけ、読み取りと実行しかできないユーザーで行う
-    EXECUTE AS USER = 'app_reader';
-    EXEC post_create @actor_user_id = 1, @title = N't', @slug = 't';
+    EXECUTE AS USER = N'app_reader';             -- テスト対象の呼び出しだけ切り替える
+    INSERT INTO @actual EXEC app.post_create @author, N'記事', 'post', @category_ids = N'[2,3,2]';
     REVERT;
 
     -- 検証は app_owner に戻ってから
-    ...
+    SELECT ... INTO #actual FROM app.post_categories ...;
+    EXEC tSQLt.AssertEqualsTable N'#expected', N'#actual';
 END;
 ```
 
-SQL Server 2022 で確認済みの挙動:
+エラーを期待するテストでは、`ExpectException` を切り替える前に呼んでおく。`REVERT` に届かなくても、`EXECUTE AS` はテストのプロシージャを抜けると自動で元に戻る。
 
-- テストクラスのスキーマ（例 `test_posts`）にあるプロシージャでも、`app_owner` として実行すれば、非修飾の `post_create` は既定スキーマの `app.post_create` に解決される。つまりテストコードにも `app.` は不要。
-  - その代わり、dbo のまま実行すると解決できない。必ず `app_owner` で実行する。
-  - テストクラスのスキーマに同じ名前のオブジェクトがあると、そちらが優先される。
-- `app_owner` → `app_reader` の切り替えには IMPERSONATE が要るので、`01_create_users.sql` で付与している。
-- `EXECUTE AS` はプロシージャを抜けると自動的に元に戻る。テスト対象がエラーを投げて `REVERT` に届かなくても、tSQLt の後処理は `app_owner` に戻ってから走る。
-- `app_reader` は書き込めないので、データの準備（FakeTable や INSERT）は切り替える前に済ませておく。
+```sql
+EXEC tSQLt.ExpectException @ExpectedErrorNumber = 50004;
+EXECUTE AS USER = N'app_reader';
+EXEC app.post_update @other, @post, N'乗っ取り', 'post';
+```
 
-tSQLt を導入するときに `app_owner` に追加で付与する権限（tSQLt のソースから見込んだもの。導入時に実際に動かして確定させる）:
+### 注意点（SQL Server 2022 + tSQLt 1.0.8083 で確認したこと）
 
-- tSQLt スキーマのオブジェクトの実行と、結果テーブルへの書き込み（`EXECUTE`、`SELECT/INSERT/UPDATE/DELETE ON SCHEMA::tSQLt`。`TRUNCATE` を使う箇所があるので `ALTER` も）
-- `tSQLt.NewTestClass` がスキーマを作るための `CREATE SCHEMA`
-- `FakeTable` / `SpyProcedure` が行うスキーマ app 内のテーブル名変更・作成は、`app_owner` がスキーマ所有者なので追加の権限は不要
-- tSQLt が参照する `sys.dm_exec_sessions`（自セッション）と `DBCC INPUTBUFFER(@@SPID)` は、`app_owner` に切り替えた状態でも動くことを確認済み
+- **テストコードでは `app.` を付ける。** プロシージャの中の非修飾名は、`EXEC proc` と動的 SQL なら呼び出しユーザーの既定スキーマ（app）で解決されるが、テーブルや関数の参照（`FROM users`、`FROM fn_user_rows()`）はそのプロシージャのスキーマと dbo しか探さない。テストは app とは別のスキーマ（テストクラス）にあるので、`app.users` のように書く。
+- **テスト名は ASCII で書く。** tSQLt 1.0.8083 は非 ASCII のテスト名を扱えない。日本語の説明はコメントに書く。
+- **結果セットの型（`test_util.*_row`）は、Haskell 側と結ぶ「行の形」の契約でもある。** ストアドの列がずれると `INSERT ... EXEC` で失敗する。列を変えたら型も直す。
+- **FakeTable は IDENTITY と DEFAULT を残して使う**（`test_util.fake_tables`）。UNIQUE / CHECK / FK は外れるので、カスケード削除を確認するテストだけ `tSQLt.ApplyConstraint` で FK を戻す。
+- **期待値の表は `SELECT TOP (0) * INTO` で作らない。** IDENTITY 列（`user_id`、`seq` など）を含むと、IDENTITY 属性までコピーされて INSERT できない。`CREATE TABLE` で作る。
+- **コミット不能になったトランザクションの中では、`EXECUTE AS` / `REVERT` 自体がエラー (3930) になる。** ストアドのエラーを TRY/CATCH で受けたあとに `REVERT` するテストは書けない。そうしたテスト（呼び出し側のトランザクションの扱いの確認）は `app_owner` のまま呼ぶ。
+- **カタログビューの文字列列を `#actual` に入れるときは、`COLLATE DATABASE_DEFAULT` を付ける。** 照合順序が DB と異なるため。
 
 ## 実行方法
 
@@ -184,6 +204,13 @@ users ─┬─< sessions
 | `post_get_published` | slug | post 行（公開中のみ） |
 | `post_list` | status, author_id, category_id, search, offset, limit | post 行 + total_count（管理画面用） |
 | `post_list_published` | category_slug, offset, limit | post 行 + total_count（公開側） |
+
+### トランザクション
+
+- 書き込みを伴うストアドは、自分でトランザクションを張る。
+- 呼び出し側がすでにトランザクションを開始している場合は、入れ子にせずセーブポイントを使い、外側のトランザクションは巻き戻さない（`@@TRANCOUNT` は呼び出し前後で変わらない）。
+  - Haskell から複数のストアドを 1 つのトランザクションでまとめて呼べるようにするため。tSQLt のテストもこの前提で動いている。
+- `XACT_ABORT ON` なので、エラー時は外側のトランザクションもコミット不能になる。その場合のロールバックは呼び出し側が行う。
 
 ### 権限の検査
 
