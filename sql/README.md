@@ -6,7 +6,7 @@ WordPress 代替ブログの DB 定義。最小限のユーザー管理と記事
 
 | ファイル | 内容 | 再実行 |
 |---|---|---|
-| `01_create_users.sql` | DB・ログイン・ユーザー・ロール・スキーマ `app` の作成 | 冪等 |
+| `01_create_users.sql` | DB（スナップショット設定を含む）・ログイン・ユーザー・ロール・スキーマ `app` の作成 | 冪等 |
 | `02_create_tables.sql` | テーブル作成（既存テーブルは DROP して作り直す）と Web 用ロールの参照制限 | **データが消える** |
 | `03_insert_data.sql` | 初期データ（admin ユーザー、カテゴリ「未分類」、サンプル記事） | 02 の直後のみ |
 | `04_create_functions.sql` | 関数（インライン TVF） | 冪等 (`CREATE OR ALTER`) |
@@ -29,6 +29,32 @@ Web アプリの方針:
 
 > `password_hash` 列の DENY は列単位なので、`SELECT * FROM users` も拒否される。Web アプリから users を直接読むときは列を明示するか `fn_user_rows()` を使う。
 > テーブルを作り直すと DENY も消えるため、DENY は `02_create_tables.sql` でテーブル作成の直後に付けている。
+
+## 分離レベル（READ_COMMITTED_SNAPSHOT / ALLOW_SNAPSHOT_ISOLATION）
+
+`01_create_users.sql` で両方を ON にしている。
+
+- **READ_COMMITTED_SNAPSHOT ON** — 既定の READ COMMITTED のまま、読み取りは共有ロックを取らず直前にコミットされた版を読む。
+  - 読み取りと書き込みが互いに待たない（書き込み中の行を SELECT してもすぐ返る）。
+  - `NOLOCK` などのヒントや、読み取りのためのリトライ処理は不要。
+  - Web アプリの直接 SELECT が、管理画面の更新処理をブロックすることもない。
+- **ALLOW_SNAPSHOT_ISOLATION ON** — 複数の SELECT を同じ時点のデータで読みたいとき、Haskell 側で次のように書ける。
+
+  ```sql
+  SET TRANSACTION ISOLATION LEVEL SNAPSHOT;
+  BEGIN TRAN;  -- 例: 記事一覧とカテゴリ一覧を同じ時点で読む
+  EXEC post_list_published ...;
+  EXEC category_list;
+  COMMIT;
+  ```
+
+ロックヒントが残っている箇所:
+
+- `user_update` と `user_delete` の「最後の有効な admin」の判定だけは、`UPDLOCK, HOLDLOCK` を付けて読み、プロシージャ内で `SET TRANSACTION ISOLATION LEVEL READ COMMITTED` にしている。
+- 理由: これは複数の行をまたぐ不変条件で、版を読むだけ（スナップショット）では守れない。2 人の admin を同時に降格すると、互いに「もう一人の admin がいる」と見えてしまう（write skew）。
+- 呼び出し側が SNAPSHOT で呼んでも、片方が 50005 で止まることを確認済み。
+
+一意性（ログイン名・スラッグなど）は、事前チェック（50002）とユニーク制約の二段構えのまま。同時に同じ値を登録するとまれに事前チェックをすり抜け、制約違反（2627）になる。Haskell 側では 2627 / 2601 も 50002 と同じく「重複」として扱う。
 
 ## 単体テスト（tSQLt）の方針
 

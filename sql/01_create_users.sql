@@ -42,6 +42,28 @@ BEGIN
 END
 GO
 
+-- 行のバージョン管理を有効にする
+--   READ_COMMITTED_SNAPSHOT : 既定の READ COMMITTED で、読み取りが書き込みを待たない
+--                             （直前にコミットされた版を読む）。共有ロックを取らないので
+--                             読み取りと書き込みの間のブロッキング・デッドロックがなくなり、
+--                             NOLOCK などのヒントは不要。
+--   ALLOW_SNAPSHOT_ISOLATION : 複数の SELECT を同じ時点のデータで読みたいときに
+--                             SET TRANSACTION ISOLATION LEVEL SNAPSHOT を使えるようにする。
+--   READ_COMMITTED_SNAPSHOT の変更は他の接続を切断するので、OFF のときだけ実行する。
+IF EXISTS (SELECT 1 FROM sys.databases
+           WHERE name = N'$(DB_NAME)' AND is_read_committed_snapshot_on = 0)
+BEGIN
+    ALTER DATABASE [$(DB_NAME)] SET READ_COMMITTED_SNAPSHOT ON WITH ROLLBACK IMMEDIATE;
+END
+GO
+
+IF EXISTS (SELECT 1 FROM sys.databases
+           WHERE name = N'$(DB_NAME)' AND snapshot_isolation_state = 0)
+BEGIN
+    ALTER DATABASE [$(DB_NAME)] SET ALLOW_SNAPSHOT_ISOLATION ON;
+END
+GO
+
 IF SUSER_ID(N'$(APP_LOGIN)') IS NULL
 BEGIN
     CREATE LOGIN [$(APP_LOGIN)]

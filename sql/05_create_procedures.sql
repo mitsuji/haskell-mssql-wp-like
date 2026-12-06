@@ -11,6 +11,8 @@
  *   - 結果は 0 個または 1 個の結果セットで返す（出力パラメータ・戻り値は使わない）。
  *   - 一覧系は最後の列に total_count（ページングなしの総件数）を付ける。
  *   - トランザクションを張るものは TRY/CATCH で囲み、エラー時はロールバックして再スローする。
+ *   - DB は READ_COMMITTED_SNAPSHOT ON。読み取りにロックヒント (NOLOCK など) は付けない。
+ *     ロックヒントを使うのは、行をまたぐ不変条件（最後の admin）を守る箇所だけ。
  *   - 業務エラーは THROW で返す。Haskell 側はエラー番号で判別する。
  *       50001 : 入力値が不正
  *       50002 : 重複（ログイン名・メールアドレス・スラッグ・カテゴリ名）
@@ -93,6 +95,12 @@ AS
 BEGIN
     SET NOCOUNT ON;
     SET XACT_ABORT ON;
+    -- 「最後の admin」の判定は行をまたぐ不変条件なので、版を読むだけでは守れない
+    -- （SNAPSHOT / READ_COMMITTED_SNAPSHOT では、同時に 2 人を降格すると互いに
+    --   「もう一人の admin がいる」と見えてしまう）。呼び出し側の分離レベルに
+    -- 関係なくロックで判定するため、このプロシージャ内は READ COMMITTED にして
+    -- UPDLOCK, HOLDLOCK で読む（プロシージャを抜けると元の分離レベルに戻る）。
+    SET TRANSACTION ISOLATION LEVEL READ COMMITTED;
 
     SET @email        = TRIM(@email);
     SET @display_name = TRIM(@display_name);
@@ -246,6 +254,12 @@ AS
 BEGIN
     SET NOCOUNT ON;
     SET XACT_ABORT ON;
+    -- 「最後の admin」の判定は行をまたぐ不変条件なので、版を読むだけでは守れない
+    -- （SNAPSHOT / READ_COMMITTED_SNAPSHOT では、同時に 2 人を降格すると互いに
+    --   「もう一人の admin がいる」と見えてしまう）。呼び出し側の分離レベルに
+    -- 関係なくロックで判定するため、このプロシージャ内は READ COMMITTED にして
+    -- UPDLOCK, HOLDLOCK で読む（プロシージャを抜けると元の分離レベルに戻る）。
+    SET TRANSACTION ISOLATION LEVEL READ COMMITTED;
 
     IF @reassign_to_user_id = @user_id
         THROW 50001, N'reassign_to_user_id must be a different user.', 1;
