@@ -18,7 +18,7 @@ WordPress 代替ブログの DB 定義。最小限のユーザー管理と記事
 | 名前 | 種類 | 役割 |
 |---|---|---|
 | `app_owner` | **ログインなしユーザー** (`WITHOUT LOGIN`) | スキーマ `app` の所有者。既定スキーマ `app`。02〜05 は `EXECUTE AS USER = 'app_owner'` で実行するので、ソースに `app.` を書かずに済む。 |
-| `app_reader` | **ログインなしユーザー** (`WITHOUT LOGIN`) | 既定スキーマ `app`。スキーマ `app` の **SELECT と EXECUTE のみ**（追加・更新・削除・DDL は不可）。tSQLt の単体テストで `EXECUTE AS USER = 'app_reader'` として、アプリと同じ立場でデータを読んだりストアドを実行したりするのに使う。 |
+| `app_reader` | **ログインなしユーザー** (`WITHOUT LOGIN`) | 既定スキーマ `app`。スキーマ `app` の **SELECT と EXECUTE のみ**（追加・更新・削除・DDL は不可）。単体テストでテスト対象のストアドを呼ぶときに使う（下記「単体テスト」）。`app_owner` はこのユーザーへの IMPERSONATE 権限を持つ。 |
 | `app_web_role` | データベースロール | Web アプリ用。スキーマ `app` の **SELECT と EXECUTE**。テーブルへの追加・更新・削除の権限は持たず、書き込みはストアド経由（所有権の連鎖）でのみ行う。`users.password_hash` 列と `sessions` テーブルは直接読めない（`user_get_auth` / `session_get_user` 経由で読む）。 |
 | `$(APP_LOGIN)`（既定 `wp_like_web`） | ログイン + ユーザー | Haskell サーバ (mssql-simple) の接続用。既定スキーマ `app`、`app_web_role` のメンバー。`app.` なしで `EXEC post_create ...` や `SELECT * FROM fn_post_rows() WHERE ...` と書ける。 |
 
@@ -30,11 +30,50 @@ Web アプリの方針:
 > `password_hash` 列の DENY は列単位なので、`SELECT * FROM users` も拒否される。Web アプリから users を直接読むときは列を明示するか `fn_user_rows()` を使う。
 > テーブルを作り直すと DENY も消えるため、DENY は `02_create_tables.sql` でテーブル作成の直後に付けている。
 
-> tSQLt について: `tSQLt.FakeTable` や `SpyProcedure` はオブジェクトの作成・変更を伴うので、テストの実行自体は dbo（sysadmin）で行う。
-> `app_reader` は、テストの中で「アプリから見た読み取り・実行」を確かめるときに `EXECUTE AS USER = 'app_reader'` で使う。
+## 単体テスト（tSQLt）の方針
 
-> スカラー関数は呼び出し時にスキーマ名が必須 (`app.fn_x()`) なので使わず、
-> 判定系の関数もインライン TVF にして `(SELECT is_valid FROM fn_is_valid_slug(@slug))` の形で呼んでいる。
+テストは `app_owner` として実行し、テスト対象のストアドを呼ぶ直前だけ `app_reader` に切り替える。
+
+```sql
+-- 実行（dbo / sysadmin のセッションから）
+EXECUTE AS USER = 'app_owner';
+EXEC tSQLt.RunAll;
+REVERT;
+```
+
+```sql
+CREATE PROCEDURE test_posts.[test post_create は未分類を既定にする]
+AS
+BEGIN
+    -- 準備は app_owner のまま（FakeTable や INSERT ができる）
+    EXEC tSQLt.FakeTable 'app.posts', @Identity = 1;
+    ...
+
+    -- テスト対象の呼び出しだけ、読み取りと実行しかできないユーザーで行う
+    EXECUTE AS USER = 'app_reader';
+    EXEC post_create @actor_user_id = 1, @title = N't', @slug = 't';
+    REVERT;
+
+    -- 検証は app_owner に戻ってから
+    ...
+END;
+```
+
+SQL Server 2022 で確認済みの挙動:
+
+- テストクラスのスキーマ（例 `test_posts`）にあるプロシージャでも、`app_owner` として実行すれば、非修飾の `post_create` は既定スキーマの `app.post_create` に解決される。つまりテストコードにも `app.` は不要。
+  - その代わり、dbo のまま実行すると解決できない。必ず `app_owner` で実行する。
+  - テストクラスのスキーマに同じ名前のオブジェクトがあると、そちらが優先される。
+- `app_owner` → `app_reader` の切り替えには IMPERSONATE が要るので、`01_create_users.sql` で付与している。
+- `EXECUTE AS` はプロシージャを抜けると自動的に元に戻る。テスト対象がエラーを投げて `REVERT` に届かなくても、tSQLt の後処理は `app_owner` に戻ってから走る。
+- `app_reader` は書き込めないので、データの準備（FakeTable や INSERT）は切り替える前に済ませておく。
+
+tSQLt を導入するときに `app_owner` に追加で付与する権限（tSQLt のソースから見込んだもの。導入時に実際に動かして確定させる）:
+
+- tSQLt スキーマのオブジェクトの実行と、結果テーブルへの書き込み（`EXECUTE`、`SELECT/INSERT/UPDATE/DELETE ON SCHEMA::tSQLt`。`TRUNCATE` を使う箇所があるので `ALTER` も）
+- `tSQLt.NewTestClass` がスキーマを作るための `CREATE SCHEMA`
+- `FakeTable` / `SpyProcedure` が行うスキーマ app 内のテーブル名変更・作成は、`app_owner` がスキーマ所有者なので追加の権限は不要
+- tSQLt が参照する `sys.dm_exec_sessions`（自セッション）と `DBCC INPUTBUFFER(@@SPID)` は、`app_owner` に切り替えた状態でも動くことを確認済み
 
 ## 実行方法
 

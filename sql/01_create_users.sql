@@ -8,7 +8,9 @@
  *                 オブジェクトを作成・参照できる。
  *   - app_reader : ログインなしユーザー（WITHOUT LOGIN）。既定スキーマ app。
  *                 スキーマ app の全オブジェクトの読み取り (SELECT) と実行 (EXECUTE) のみ。
- *                 tSQLt の単体テストなどで EXECUTE AS USER = 'app_reader' として使う。
+ *                 tSQLt の単体テストは app_owner で実行し、テスト対象のストアドを
+ *                 呼ぶ直前に EXECUTE AS USER = 'app_reader' で切り替え、REVERT で戻す。
+ *                 そのため app_owner に app_reader の IMPERSONATE 権限を付与する。
  *   - app_web_role : Web アプリ用のデータベースロール。
  *                 スキーマ app の SELECT と EXECUTE。追加・更新・削除の権限は持たず、
  *                 書き込みはストアド経由（所有権の連鎖）でのみ行う。
@@ -79,6 +81,10 @@ END
 GO
 
 GRANT SELECT, EXECUTE ON SCHEMA::app TO app_reader;
+GO
+
+-- 単体テストの中で app_owner から app_reader に切り替えられるようにする
+GRANT IMPERSONATE ON USER::app_reader TO app_owner;
 GO
 
 -- Web アプリ用ロール（読み取り + ストアド実行。直接の追加・更新・削除は不可）
