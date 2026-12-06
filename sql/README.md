@@ -167,7 +167,8 @@ users ─┬─< sessions
 |---|---|
 | `int` | `Int` |
 | `bit` | `Bool` |
-| `nvarchar(n)` / `nvarchar(max)` / `varchar(n)` | `Text` |
+| `nvarchar(n)` / `nvarchar(max)` | `Text` |
+| `varchar(n)` | `ByteString`（`Text` には変換できない。サーバーは ASCII として `Text` に直す） |
 | `datetime2(3)` | `UTCTime` |
 | `binary(32)` | `ByteString` |
 | NULL を許す列 | `Maybe a` |

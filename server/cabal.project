@@ -1,0 +1,4 @@
+packages: .
+
+-- 再現性のため Hackage の索引の時点を固定する（更新するときはこの日時を進める）
+index-state: hackage.haskell.org 2026-12-06T00:00:00Z
