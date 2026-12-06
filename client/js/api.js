@@ -87,6 +87,7 @@ export function errorMessage(err) {
     'login_name already exists.': 'このログイン名はすでに使われています。',
     'reassign_to_user_id must be a different user.': '記事の引き継ぎ先には別のユーザーを選んでください。',
     'cannot demote or deactivate the last active admin.': '最後の管理者は降格・無効化できません。',
+    'the default category cannot be deleted.': '「未分類」カテゴリは削除できません。',
     'cannot delete the last active admin.': '最後の管理者は削除できません。',
     'user has posts. specify reassign_to_user_id.': 'このユーザーには記事があります。記事の引き継ぎ先を選んでください。',
   };

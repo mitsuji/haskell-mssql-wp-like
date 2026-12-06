@@ -189,6 +189,19 @@ BEGIN
 END;
 GO
 
+-- 「未分類」は記事の既定のカテゴリなので削除できない
+CREATE PROCEDURE test_categories.[test category_delete rejects the uncategorized category]
+AS
+BEGIN
+    DECLARE @uncat int;
+    EXEC test_util.add_category N'未分類', 'uncategorized', @uncat OUTPUT;
+
+    EXEC tSQLt.ExpectException @ExpectedErrorNumber = 50005;
+    EXECUTE AS USER = N'app_reader';
+    EXEC app.category_delete @uncat;
+END;
+GO
+
 /* ---------------------------------------------------------------------------
  * category_list
  * ------------------------------------------------------------------------ */

@@ -528,6 +528,8 @@ GO
 
 ------------------------------------------------------------------------------
 -- category_delete : カテゴリを削除する（記事との関連は ON DELETE CASCADE で消える）
+--   「未分類」(slug = 'uncategorized') は削除できない (50005)。
+--   カテゴリを指定しない記事の既定のカテゴリなので（post_create / post_update が使う）。
 ------------------------------------------------------------------------------
 CREATE OR ALTER PROCEDURE category_delete
     @category_id int
@@ -536,10 +538,16 @@ BEGIN
     SET NOCOUNT ON;
     SET XACT_ABORT ON;
 
-    DELETE FROM categories WHERE category_id = @category_id;
+    DELETE FROM categories
+    WHERE category_id = @category_id
+      AND slug <> 'uncategorized';
 
     IF @@ROWCOUNT = 0
+    BEGIN
+        IF EXISTS (SELECT 1 FROM categories WHERE category_id = @category_id)
+            THROW 50005, N'the default category cannot be deleted.', 1;
         THROW 50003, N'category not found.', 1;
+    END;
 END;
 GO
 
