@@ -2,8 +2,10 @@
  * 05_create_procedures.sql
  *   ストアドプロシージャの作成（CREATE OR ALTER なので何度でも実行可）
  *
- *   アプリ (APP_LOGIN) はスキーマ app の EXECUTE 権限だけを持ち、
- *   データの読み書きはすべてここのストアド経由で行う。
+ *   Web アプリ (app_web_role) はスキーマ app の SELECT と EXECUTE だけを持つ。
+ *   追加・更新・削除はすべてここのストアド経由で行う（所有権の連鎖）。
+ *   読み取りはストアドでも、テーブルや fn_user_rows / fn_post_rows への直接の
+ *   SELECT でもよい（password_hash 列と sessions テーブルは直接読めない）。
  *
  *   規約
  *   - 結果は 0 個または 1 個の結果セットで返す（出力パラメータ・戻り値は使わない）。

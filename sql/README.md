@@ -6,8 +6,8 @@ WordPress 代替ブログの DB 定義。最小限のユーザー管理と記事
 
 | ファイル | 内容 | 再実行 |
 |---|---|---|
-| `01_create_users.sql` | DB・ログイン・ユーザー・スキーマ `app` の作成 | 冪等 |
-| `02_create_tables.sql` | テーブル作成（既存テーブルは DROP して作り直す） | **データが消える** |
+| `01_create_users.sql` | DB・ログイン・ユーザー・ロール・スキーマ `app` の作成 | 冪等 |
+| `02_create_tables.sql` | テーブル作成（既存テーブルは DROP して作り直す）と Web 用ロールの参照制限 | **データが消える** |
 | `03_insert_data.sql` | 初期データ（admin ユーザー、カテゴリ「未分類」、サンプル記事） | 02 の直後のみ |
 | `04_create_functions.sql` | 関数（インライン TVF） | 冪等 (`CREATE OR ALTER`) |
 | `05_create_procedures.sql` | ストアドプロシージャ | 冪等 (`CREATE OR ALTER`) |
@@ -18,7 +18,20 @@ WordPress 代替ブログの DB 定義。最小限のユーザー管理と記事
 | 名前 | 種類 | 役割 |
 |---|---|---|
 | `app_owner` | **ログインなしユーザー** (`WITHOUT LOGIN`) | スキーマ `app` の所有者。既定スキーマ `app`。02〜05 は `EXECUTE AS USER = 'app_owner'` で実行するので、ソースに `app.` を書かずに済む。 |
-| `$(APP_LOGIN)`（既定 `wp_like_web`） | ログイン + ユーザー | Haskell サーバ (mssql-simple) の接続用。既定スキーマ `app`、権限は `EXECUTE ON SCHEMA::app` のみ。テーブルを直接読み書きすることはできず、ストアド経由でのみアクセスする（所有権の連鎖）。Haskell からも `app.` なしで `EXEC post_list ...` と呼べる。 |
+| `app_reader` | **ログインなしユーザー** (`WITHOUT LOGIN`) | 既定スキーマ `app`。スキーマ `app` の **SELECT と EXECUTE のみ**（追加・更新・削除・DDL は不可）。tSQLt の単体テストで `EXECUTE AS USER = 'app_reader'` として、アプリと同じ立場でデータを読んだりストアドを実行したりするのに使う。 |
+| `app_web_role` | データベースロール | Web アプリ用。スキーマ `app` の **SELECT と EXECUTE**。テーブルへの追加・更新・削除の権限は持たず、書き込みはストアド経由（所有権の連鎖）でのみ行う。`users.password_hash` 列と `sessions` テーブルは直接読めない（`user_get_auth` / `session_get_user` 経由で読む）。 |
+| `$(APP_LOGIN)`（既定 `wp_like_web`） | ログイン + ユーザー | Haskell サーバ (mssql-simple) の接続用。既定スキーマ `app`、`app_web_role` のメンバー。`app.` なしで `EXEC post_create ...` や `SELECT * FROM fn_post_rows() WHERE ...` と書ける。 |
+
+Web アプリの方針:
+
+- **追加・更新・削除はストアド経由**（`EXEC user_create ...` など）。テーブルへの直接の書き込みは権限で禁止している。
+- **読み取りはストアドでも直接 SELECT でもよい**。行の形をそろえたいときは `fn_user_rows()` / `fn_post_rows()` を SELECT する。
+
+> `password_hash` 列の DENY は列単位なので、`SELECT * FROM users` も拒否される。Web アプリから users を直接読むときは列を明示するか `fn_user_rows()` を使う。
+> テーブルを作り直すと DENY も消えるため、DENY は `02_create_tables.sql` でテーブル作成の直後に付けている。
+
+> tSQLt について: `tSQLt.FakeTable` や `SpyProcedure` はオブジェクトの作成・変更を伴うので、テストの実行自体は dbo（sysadmin）で行う。
+> `app_reader` は、テストの中で「アプリから見た読み取り・実行」を確かめるときに `EXECUTE AS USER = 'app_reader'` で使う。
 
 > スカラー関数は呼び出し時にスキーマ名が必須 (`app.fn_x()`) なので使わず、
 > 判定系の関数もインライン TVF にして `(SELECT is_valid FROM fn_is_valid_slug(@slug))` の形で呼んでいる。

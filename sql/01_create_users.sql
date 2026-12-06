@@ -6,9 +6,16 @@
  *                 既定スキーマが app なので、以降のスクリプトは
  *                 EXECUTE AS USER = 'app_owner' で実行すれば "app." を書かずに
  *                 オブジェクトを作成・参照できる。
+ *   - app_reader : ログインなしユーザー（WITHOUT LOGIN）。既定スキーマ app。
+ *                 スキーマ app の全オブジェクトの読み取り (SELECT) と実行 (EXECUTE) のみ。
+ *                 tSQLt の単体テストなどで EXECUTE AS USER = 'app_reader' として使う。
+ *   - app_web_role : Web アプリ用のデータベースロール。
+ *                 スキーマ app の SELECT と EXECUTE。追加・更新・削除の権限は持たず、
+ *                 書き込みはストアド経由（所有権の連鎖）でのみ行う。
+ *                 password_hash 列と sessions テーブルの直接参照は
+ *                 02_create_tables.sql でテーブル作成後に DENY する。
  *   - $(APP_LOGIN) : Haskell サーバ (mssql-simple) が接続するログイン/ユーザー。
- *                 既定スキーマ app、権限はスキーマ app のストアド実行 (EXECUTE) のみ。
- *                 テーブルへは所有権の連鎖によりストアド経由でのみアクセスする。
+ *                 既定スキーマ app、app_web_role のメンバー。
  *
  *   sqlcmd 変数: DB_NAME, APP_LOGIN, APP_PASSWORD
  *   sysadmin 相当の権限で実行すること。何度実行しても安全（冪等）。
@@ -64,6 +71,26 @@ GO
 GRANT CREATE TABLE, CREATE VIEW, CREATE PROCEDURE, CREATE FUNCTION, CREATE TYPE TO app_owner;
 GO
 
+-- 読み取りと実行だけのログインなしユーザー（単体テストなど用）
+IF USER_ID(N'app_reader') IS NULL
+BEGIN
+    CREATE USER app_reader WITHOUT LOGIN WITH DEFAULT_SCHEMA = app;
+END
+GO
+
+GRANT SELECT, EXECUTE ON SCHEMA::app TO app_reader;
+GO
+
+-- Web アプリ用ロール（読み取り + ストアド実行。直接の追加・更新・削除は不可）
+IF DATABASE_PRINCIPAL_ID(N'app_web_role') IS NULL
+BEGIN
+    CREATE ROLE app_web_role AUTHORIZATION dbo;
+END
+GO
+
+GRANT SELECT, EXECUTE ON SCHEMA::app TO app_web_role;
+GO
+
 -- アプリケーション接続用ユーザー
 IF USER_ID(N'$(APP_LOGIN)') IS NULL
 BEGIN
@@ -75,7 +102,9 @@ BEGIN
 END
 GO
 
-GRANT EXECUTE ON SCHEMA::app TO [$(APP_LOGIN)];
+ALTER ROLE app_web_role ADD MEMBER [$(APP_LOGIN)];
+-- 権限はロールで管理する（旧版で直接付与していた権限を外す）
+REVOKE EXECUTE ON SCHEMA::app FROM [$(APP_LOGIN)];
 GO
 
 PRINT N'01_create_users: done';

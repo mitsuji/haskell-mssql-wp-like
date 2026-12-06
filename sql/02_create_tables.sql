@@ -124,6 +124,16 @@ CREATE TABLE post_categories (
 CREATE INDEX ix_post_categories_category_id ON post_categories (category_id);
 GO
 
+------------------------------------------------------------------------------
+-- Web アプリ用ロールの参照制限
+--   app_web_role はスキーマ app の SELECT を持つが、パスワードハッシュと
+--   セッションは直接読ませない（user_get_auth / session_get_user 経由で読む）。
+--   テーブルを作り直すと DENY も消えるので、ここで毎回付与する。
+------------------------------------------------------------------------------
+DENY SELECT ON users (password_hash) TO app_web_role;
+DENY SELECT ON sessions TO app_web_role;
+GO
+
 REVERT;
 GO
 
