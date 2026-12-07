@@ -21,12 +21,7 @@ cd "$(dirname "$0")"
 
 TSQLT_URL="${TSQLT_URL:-https://tsqlt.org/download/tsqlt/}"   # 最新版
 
-SQLCMD="${SQLCMD:-sqlcmd}"
-SQLCMD_OPTS="${SQLCMD_OPTS:-}"
-export SQLCMDSERVER="${SQLCMDSERVER:-localhost}"
-export SQLCMDUSER="${SQLCMDUSER:-sa}"
-: "${SQLCMDPASSWORD:?SQLCMDPASSWORD を設定してください}"
-export SQLCMDPASSWORD
+. ../sqlcmd.sh
 DB_NAME="${DB_NAME:-wp_like}"
 
 TOOLS=".tools/tsqlt"
@@ -40,8 +35,7 @@ if [ ! -f "$TOOLS/tSQLt.class.sql" ]; then
 fi
 
 sql() {
-  # shellcheck disable=SC2086
-  "$SQLCMD" $SQLCMD_OPTS -b -I "$@"
+  sqlcmd_exec -b -I "$@"
 }
 
 echo "== prepare server (PrepareServer.sql)"

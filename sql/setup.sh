@@ -8,10 +8,8 @@
 #     ./setup.sh tables     02 テーブル再作成 + 03 初期データ投入（データは消える）
 #     ./setup.sh routines   04 関数 + 05 ストアドの再作成のみ（データは残る）
 #
-#   接続先・管理者資格情報は sqlcmd 標準の環境変数で指定する（sysadmin 相当）:
-#     SQLCMDSERVER    (既定: localhost)
-#     SQLCMDUSER      (既定: sa)
-#     SQLCMDPASSWORD  (必須)
+#   接続先・管理者資格情報（sysadmin 相当）と sqlcmd の場所は sqlcmd.sh を参照
+#   （SQLCMDSERVER, SQLCMDUSER, SQLCMDPASSWORD, SQLCMD, SQLCMD_OPTS, SQLCMD_CONTAINER）。
 #
 #   作成するものは以下の環境変数で指定する:
 #     DB_NAME              (既定: wp_like)
@@ -19,21 +17,14 @@
 #     APP_PASSWORD         (users 実行時は必須)
 #     ADMIN_PASSWORD_HASH  (既定: パスワード "admin" の bcrypt ハッシュ)
 #
-#   sqlcmd が PATH にない場合は SQLCMD にパスを指定する
-#   （例: SQLCMD=/opt/mssql-tools18/bin/sqlcmd）。
-#   ODBC 版 sqlcmd (mssql-tools18) で自己署名証明書のサーバに接続するときは
-#   SQLCMD_OPTS=-C を指定する。
+#   例: Docker のコンテナ "mssql" の中の sqlcmd を使う
+#     SQLCMD_CONTAINER=mssql SQLCMDPASSWORD=... APP_PASSWORD=... ./setup.sh
 #
 set -euo pipefail
 
 cd "$(dirname "$0")"
 
-SQLCMD="${SQLCMD:-sqlcmd}"
-SQLCMD_OPTS="${SQLCMD_OPTS:-}"
-export SQLCMDSERVER="${SQLCMDSERVER:-localhost}"
-export SQLCMDUSER="${SQLCMDUSER:-sa}"
-: "${SQLCMDPASSWORD:?SQLCMDPASSWORD を設定してください}"
-export SQLCMDPASSWORD
+. ./sqlcmd.sh
 
 DB_NAME="${DB_NAME:-wp_like}"
 APP_LOGIN="${APP_LOGIN:-wp_like_web}"
@@ -43,8 +34,7 @@ ADMIN_PASSWORD_HASH="${ADMIN_PASSWORD_HASH:-\$2b\$12\$VIlX/KP65hu5y242j36eP.3kmS
 
 run() {
   echo "== $1"
-  # shellcheck disable=SC2086
-  "$SQLCMD" $SQLCMD_OPTS -b -I -f 65001 -i "$1" \
+  sqlcmd_exec -b -I -f 65001 -i "$1" \
     -v DB_NAME="$DB_NAME" \
        APP_LOGIN="$APP_LOGIN" \
        APP_PASSWORD="$APP_PASSWORD" \

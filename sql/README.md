@@ -12,6 +12,7 @@ WordPress 代替ブログの DB 定義。最小限のユーザー管理と記事
 | `04_create_functions.sql` | 関数（インライン TVF） | 冪等 (`CREATE OR ALTER`) |
 | `05_create_procedures.sql` | ストアドプロシージャ | 冪等 (`CREATE OR ALTER`) |
 | `setup.sh` | 上記を sqlcmd で順に実行 | |
+| `sqlcmd.sh` | sqlcmd の呼び出し（接続の環境変数、Docker のコンテナ内の sqlcmd の利用）。各スクリプトが読み込む | |
 | `tests/` | tSQLt の単体テスト（下記「単体テスト」） | |
 
 ## ユーザーとスキーマ
@@ -133,15 +134,25 @@ export APP_PASSWORD='...'                                           # アプリ�
 その他の環境変数: `DB_NAME`（既定 `wp_like`）、`APP_LOGIN`（既定 `wp_like_web`）、
 `ADMIN_PASSWORD_HASH`（既定はパスワード `admin` の bcrypt ハッシュ。**運用前に必ず変更**）。
 ODBC 版 sqlcmd（mssql-tools18）で自己署名証明書のサーバに接続するときは `SQLCMD_OPTS=-C`。
+sqlcmd が PATH にないときは `SQLCMD` にパスを指定する。
 
-Docker で試す場合:
+### ホストに sqlcmd がないとき（Docker のコンテナ内の sqlcmd を使う）
+
+`SQLCMD_CONTAINER` に SQL Server のコンテナ名を指定すると、`docker exec` でコンテナ内の sqlcmd
+（`/opt/mssql-tools18/bin/sqlcmd`）を使う。SQL ファイルはホストで読んで標準入力で渡すので、
+コンテナにファイルをマウントする必要はない。`tests/install_tsqlt.sh`・`tests/run_tests.sh` も同じ。
 
 ```bash
 docker run -d --name mssql -e ACCEPT_EULA=Y -e 'MSSQL_SA_PASSWORD=Sa_Passw0rd!' \
-  -p 1433:1433 -v "$PWD":/sql:ro mcr.microsoft.com/mssql/server:2022-latest
-docker exec -e SQLCMDPASSWORD='Sa_Passw0rd!' -e APP_PASSWORD='Web_Passw0rd!' \
-  -e SQLCMD=/opt/mssql-tools18/bin/sqlcmd -e SQLCMD_OPTS=-C mssql bash /sql/setup.sh
+  -p 1433:1433 mcr.microsoft.com/mssql/server:2022-latest
+
+SQLCMD_CONTAINER=mssql SQLCMDPASSWORD='Sa_Passw0rd!' APP_PASSWORD='Web_Passw0rd!' ./setup.sh
 ```
+
+- `SQLCMDSERVER` はコンテナの中から見た接続先になる（既定 `localhost` のままでよい）。
+- `SQLCMD_OPTS` の既定は `-C`（自己署名証明書を信頼）。`SQLCMD` でコンテナ内のパスを変えられる
+  （古いイメージなら `/opt/mssql-tools/bin/sqlcmd`）。podman などは `DOCKER=podman`。
+- シェルのエイリアス（`alias sqlcmd='docker exec ...'`）はスクリプトの中では使われないので、この方法を使う。
 
 SQL Server 2017 以降（`TRIM`、`CREATE OR ALTER`、`OPENJSON` を使用）。SQL Server 2022 で動作確認済み。
 

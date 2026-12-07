@@ -18,17 +18,11 @@ set -euo pipefail
 
 cd "$(dirname "$0")"
 
-SQLCMD="${SQLCMD:-sqlcmd}"
-SQLCMD_OPTS="${SQLCMD_OPTS:-}"
-export SQLCMDSERVER="${SQLCMDSERVER:-localhost}"
-export SQLCMDUSER="${SQLCMDUSER:-sa}"
-: "${SQLCMDPASSWORD:?SQLCMDPASSWORD を設定してください}"
-export SQLCMDPASSWORD
+. ../sqlcmd.sh
 DB_NAME="${DB_NAME:-wp_like}"
 
 sql() {
-  # shellcheck disable=SC2086
-  "$SQLCMD" $SQLCMD_OPTS -b -I -f 65001 -d "$DB_NAME" "$@"
+  sqlcmd_exec -b -I -f 65001 -d "$DB_NAME" "$@"
 }
 
 for f in 01_test_util.sql [1-9][0-9]_test_*.sql; do
