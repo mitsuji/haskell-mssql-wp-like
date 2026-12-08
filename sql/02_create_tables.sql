@@ -134,6 +134,18 @@ DENY SELECT ON users (password_hash) TO app_web_role;
 DENY SELECT ON sessions TO app_web_role;
 GO
 
+------------------------------------------------------------------------------
+-- 直接書き込み用ロールの権限（../server の hrr / persistent バックエンド）
+--   app_writer_role は app_web_role のメンバー（SELECT, EXECUTE と上の DENY を受け継ぐ）。
+--   セッション以外のテーブルに追加・更新・削除できる。業務ルール（入力チェック、権限、
+--   「最後の admin」など）はアプリ側で守る。sessions はストアド経由のまま。
+------------------------------------------------------------------------------
+GRANT INSERT, UPDATE, DELETE ON users           TO app_writer_role;
+GRANT INSERT, UPDATE, DELETE ON categories      TO app_writer_role;
+GRANT INSERT, UPDATE, DELETE ON posts           TO app_writer_role;
+GRANT INSERT, UPDATE, DELETE ON post_categories TO app_writer_role;
+GO
+
 REVERT;
 GO
 

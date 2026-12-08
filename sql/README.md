@@ -22,11 +22,15 @@ WordPress 代替ブログの DB 定義。最小限のユーザー管理と記事
 | `app_owner` | **ログインなしユーザー** (`WITHOUT LOGIN`) | スキーマ `app` の所有者。既定スキーマ `app`。02〜05 は `EXECUTE AS USER = 'app_owner'` で実行するので、ソースに `app.` を書かずに済む。 |
 | `app_reader` | **ログインなしユーザー** (`WITHOUT LOGIN`) | 既定スキーマ `app`。スキーマ `app` の **SELECT と EXECUTE のみ**（追加・更新・削除・DDL は不可）。単体テストでテスト対象のストアドを呼ぶときに使う（下記「単体テスト」）。`app_owner` はこのユーザーへの IMPERSONATE 権限を持つ。 |
 | `app_web_role` | データベースロール | Web アプリ用。スキーマ `app` の **SELECT と EXECUTE**。テーブルへの追加・更新・削除の権限は持たず、書き込みはストアド経由（所有権の連鎖）でのみ行う。`users.password_hash` 列と `sessions` テーブルは直接読めない（`user_get_auth` / `session_get_user` 経由で読む）。 |
+| `app_writer_role` | データベースロール | テーブルへ直接書き込む Web アプリ用（`../server` の `hrr` / `persistent`）。`app_web_role` のメンバーなので、その権限と DENY をそのまま持ち、さらに `users` / `categories` / `posts` / `post_categories` の **INSERT / UPDATE / DELETE** を持つ。`sessions` には書き込めない（ストアド経由）。 |
 | `$(APP_LOGIN)`（既定 `wp_like_web`） | ログイン + ユーザー | Haskell サーバ（`../server` の `mssql-simple` / `hdbc`）の接続用。既定スキーマ `app`、`app_web_role` のメンバー。`app.` なしで `EXEC post_create ...` や `SELECT * FROM fn_post_rows() WHERE ...` と書ける。 |
+| `$(WRITER_LOGIN)`（既定 `wp_like_writer`） | ログイン + ユーザー | テーブルへ直接書き込むバックエンド（`hrr` / `persistent`）の接続用。既定スキーマ `app`、`app_writer_role` のメンバー。`WRITER_PASSWORD` を指定したときだけ作る。 |
 
 Web アプリの方針:
 
-- **追加・更新・削除はストアド経由**（`EXEC user_create ...` など）。テーブルへの直接の書き込みは権限で禁止している。
+- **追加・更新・削除はストアド経由**（`EXEC user_create ...` など）。`app_web_role` ではテーブルへの直接の書き込みは権限で禁止している。
+- ただし、ORM などライブラリで書き込む例として、`app_writer_role` には `sessions` 以外のテーブルへの直接の書き込みを許している。その場合、ストアドが行う入力チェックや業務ルールはアプリ側（`../server/core` の `WpLike.Rules`）で行う。
+- **パスワードハッシュの照合とセッションはどちらのロールもストアド経由**（`user_get_auth`、`session_*`）。
 - **読み取りはストアドでも直接 SELECT でもよい**。行の形をそろえたいときは `fn_user_rows()` / `fn_post_rows()` を SELECT する。
 
 > `password_hash` 列の DENY は列単位なので、`SELECT * FROM users` も拒否される。Web アプリから users を直接読むときは列を明示するか `fn_user_rows()` を使う。
@@ -55,6 +59,7 @@ Web アプリの方針:
 - `user_update` と `user_delete` の「最後の有効な admin」の判定だけは、`UPDLOCK, HOLDLOCK` を付けて読み、プロシージャ内で `SET TRANSACTION ISOLATION LEVEL READ COMMITTED` にしている。
 - 理由: これは複数の行をまたぐ不変条件で、版を読むだけ（スナップショット）では守れない。2 人の admin を同時に降格すると、互いに「もう一人の admin がいる」と見えてしまう（write skew）。
 - 呼び出し側が SNAPSHOT で呼んでも、片方が 50005 で止まることを確認済み。
+- テーブルへ直接書き込むバックエンド（`app_writer_role`）は、ロックのヒントを書けないライブラリのため、判定の前にアクティブな admin の行を値を変えずに UPDATE して（`SET role = role`）排他ロックを取る。ストアドの `UPDLOCK, HOLDLOCK` とも互いに待ち合う。
 
 一意性（ログイン名・スラッグなど）は、事前チェック（50002）とユニーク制約の二段構えのまま。同時に同じ値を登録するとまれに事前チェックをすり抜け、制約違反（2627）になる。Haskell 側では 2627 / 2601 も 50002 と同じく「重複」として扱う。
 
@@ -80,7 +85,7 @@ tests/run_tests.sh test_posts # テストクラスを指定して実行
 | `30_test_sessions.sql` | `session_*` |
 | `40_test_categories.sql` | `category_*` |
 | `50_test_posts.sql` | `post_*` |
-| `60_test_security.sql` | `app_reader` と `app_web_role` の権限 |
+| `60_test_security.sql` | `app_reader`、`app_web_role`、`app_writer_role` の権限 |
 
 ### 書き方
 
@@ -127,11 +132,12 @@ EXEC app.post_update @other, @post, N'乗っ取り', 'post';
 ```bash
 export SQLCMDSERVER=localhost SQLCMDUSER=sa SQLCMDPASSWORD='...'   # sysadmin
 export APP_PASSWORD='...'                                           # アプリ用ログインのパスワード
+export WRITER_PASSWORD='...'                                        # 直接書き込み用ログインのパスワード（省略すると作らない）
 ./setup.sh             # すべて（データは消える）
 ./setup.sh routines    # 関数・ストアドだけ更新（データは残る）
 ```
 
-その他の環境変数: `DB_NAME`（既定 `wp_like`）、`APP_LOGIN`（既定 `wp_like_web`）、
+その他の環境変数: `DB_NAME`（既定 `wp_like`）、`APP_LOGIN`（既定 `wp_like_web`）、`WRITER_LOGIN`（既定 `wp_like_writer`）、
 `ADMIN_PASSWORD_HASH`（既定はパスワード `admin` の bcrypt ハッシュ。**運用前に必ず変更**）。
 ODBC 版 sqlcmd（mssql-tools18）で自己署名証明書のサーバに接続するときは `SQLCMD_OPTS=-C`。
 sqlcmd が PATH にないときは `SQLCMD` にパスを指定する。
@@ -146,7 +152,7 @@ sqlcmd が PATH にないときは `SQLCMD` にパスを指定する。
 docker run -d --name mssql -e ACCEPT_EULA=Y -e 'MSSQL_SA_PASSWORD=Sa_Passw0rd!' \
   -p 1433:1433 mcr.microsoft.com/mssql/server:2022-latest
 
-SQLCMD_CONTAINER=mssql SQLCMDPASSWORD='Sa_Passw0rd!' APP_PASSWORD='Web_Passw0rd!' ./setup.sh
+SQLCMD_CONTAINER=mssql SQLCMDPASSWORD='Sa_Passw0rd!' APP_PASSWORD='Web_Passw0rd!' WRITER_PASSWORD='Writer_Passw0rd!' ./setup.sh
 ```
 
 - `SQLCMDSERVER` はコンテナの中から見た接続先になる（既定 `localhost` のままでよい）。
@@ -206,6 +212,7 @@ users ─┬─< sessions
 | `session_create` | session_id, user_id, ttl_minutes（既定 14 日） | expires_at |
 | `session_get_user` | session_id | user 行 + expires_at（無効なら 0 行） |
 | `session_delete` | session_id | なし |
+| `session_delete_user` | user_id | なし（そのユーザーのセッションをすべて削除。テーブルへ直接書き込むバックエンドが、無効化・パスワード再設定のときに使う） |
 | `session_purge_expired` | — | なし |
 | `category_list` | — | category 行 + post_count, published_post_count |
 | `category_create` | name, slug, description | category 行 |

@@ -5,6 +5,8 @@
  *   - app_reader は読み取りと実行だけ（テーブルへの追加・更新・削除はできない）
  *   - app_web_role は password_hash 列と sessions テーブルを直接読めず、
  *     テーブルへの追加・更新・削除の権限も持たない
+ *   - app_writer_role は app_web_role のメンバーで、sessions 以外のテーブルの
+ *     追加・更新・削除だけを持つ
  *
  *   ここでは FakeTable を使わない（偽テーブルには元のテーブルの権限が付かないため）。
  *   書き込みは WHERE 1 = 0 で試すのでデータは変わらない。
@@ -128,6 +130,35 @@ BEGIN
     CREATE TABLE #expected (permission_name nvarchar(128), state_desc nvarchar(60));
     INSERT INTO #expected VALUES (N'EXECUTE', N'GRANT'), (N'SELECT', N'GRANT');
     EXEC tSQLt.AssertEqualsTable N'#expected', N'#actual';
+END;
+GO
+
+CREATE PROCEDURE test_security.[test app_writer_role can write every table but sessions]
+AS
+BEGIN
+    SELECT OBJECT_NAME(p.major_id) COLLATE DATABASE_DEFAULT AS object_name,
+           p.permission_name COLLATE DATABASE_DEFAULT AS permission_name,
+           p.state_desc COLLATE DATABASE_DEFAULT AS state_desc
+    INTO #actual
+    FROM sys.database_permissions AS p
+    WHERE p.grantee_principal_id = DATABASE_PRINCIPAL_ID(N'app_writer_role');
+
+    CREATE TABLE #expected (object_name sysname, permission_name nvarchar(128), state_desc nvarchar(60));
+    INSERT INTO #expected
+    SELECT t.name, a.permission_name, N'GRANT'
+    FROM (VALUES (N'users'), (N'categories'), (N'posts'), (N'post_categories')) AS t(name)
+    CROSS JOIN (VALUES (N'INSERT'), (N'UPDATE'), (N'DELETE')) AS a(permission_name);
+    EXEC tSQLt.AssertEqualsTable N'#expected', N'#actual';
+END;
+GO
+
+CREATE PROCEDURE test_security.[test app_writer_role is a member of app_web_role]
+AS
+BEGIN
+    IF NOT EXISTS (SELECT 1 FROM sys.database_role_members
+                   WHERE role_principal_id = DATABASE_PRINCIPAL_ID(N'app_web_role')
+                     AND member_principal_id = DATABASE_PRINCIPAL_ID(N'app_writer_role'))
+        EXEC tSQLt.Fail N'app_writer_role must be a member of app_web_role (its SELECT, EXECUTE and DENY).';
 END;
 GO
 
