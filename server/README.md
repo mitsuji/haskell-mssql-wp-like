@@ -140,3 +140,14 @@ cabal run wp-like-server
 ```bash
 BASE_URL=http://localhost:3000 test/smoke.sh
 ```
+
+## 業務ルールのテスト
+
+`test/rules.sh` は、ストアドが持っている業務ルール（重複、最後の admin、記事のあるユーザーの削除と引き継ぎ、
+既定カテゴリの保護、記事の編集権限、公開日時の決め方、無効化・パスワード再設定でのセッションの削除など）を API で試し、
+結果（ステータス、エラー、選んだ項目）を 1 行ずつ出力する。`test/rules.expected` はその出力で、
+書き込みの実装を変えても同じ動きになっていることを確かめるのに使う。スモークテストと同じく、作り直した直後の DB に対して実行する（curl と jq が要る）。
+
+```bash
+BASE_URL=http://localhost:3000 test/rules.sh | diff test/rules.expected -
+```
