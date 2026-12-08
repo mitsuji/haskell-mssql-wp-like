@@ -22,7 +22,7 @@ WordPress 代替ブログの DB 定義。最小限のユーザー管理と記事
 | `app_owner` | **ログインなしユーザー** (`WITHOUT LOGIN`) | スキーマ `app` の所有者。既定スキーマ `app`。02〜05 は `EXECUTE AS USER = 'app_owner'` で実行するので、ソースに `app.` を書かずに済む。 |
 | `app_reader` | **ログインなしユーザー** (`WITHOUT LOGIN`) | 既定スキーマ `app`。スキーマ `app` の **SELECT と EXECUTE のみ**（追加・更新・削除・DDL は不可）。単体テストでテスト対象のストアドを呼ぶときに使う（下記「単体テスト」）。`app_owner` はこのユーザーへの IMPERSONATE 権限を持つ。 |
 | `app_web_role` | データベースロール | Web アプリ用。スキーマ `app` の **SELECT と EXECUTE**。テーブルへの追加・更新・削除の権限は持たず、書き込みはストアド経由（所有権の連鎖）でのみ行う。`users.password_hash` 列と `sessions` テーブルは直接読めない（`user_get_auth` / `session_get_user` 経由で読む）。 |
-| `$(APP_LOGIN)`（既定 `wp_like_web`） | ログイン + ユーザー | Haskell サーバ (mssql-simple) の接続用。既定スキーマ `app`、`app_web_role` のメンバー。`app.` なしで `EXEC post_create ...` や `SELECT * FROM fn_post_rows() WHERE ...` と書ける。 |
+| `$(APP_LOGIN)`（既定 `wp_like_web`） | ログイン + ユーザー | Haskell サーバ（`../server` の `mssql-simple` / `hdbc`）の接続用。既定スキーマ `app`、`app_web_role` のメンバー。`app.` なしで `EXEC post_create ...` や `SELECT * FROM fn_post_rows() WHERE ...` と書ける。 |
 
 Web アプリの方針:
 
@@ -173,6 +173,8 @@ users ─┬─< sessions
 ## Haskell (mssql-simple) との対応
 
 列の型は mssql-simple（ms-tds）が扱える型だけを使っている。
+以下はストアドの結果を mssql-simple で受け取るときの対応（`../server/mssql-simple`）。
+ほかのバックエンド（HDBC-mssql）はテーブルを直接 SELECT し、varchar も `Text`（`String`）で読める（`../server/README.md`）。
 
 | SQL Server | Haskell |
 |---|---|

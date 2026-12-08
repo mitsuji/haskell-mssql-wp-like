@@ -1,17 +1,19 @@
-# server — Haskell サーバー（Scotty + mssql-simple）
+# server — Haskell サーバー（Scotty + 2 種類の DB ライブラリ）
 
 ブログの JSON API と、クライアント (Vue) の静的ファイルを配信する。
-API・認証・ルーティングは共通（`core`）で、DB へのアクセスはバックエンドに分けている（いまは `mssql-simple/` だけ）。
+API・認証・ルーティングは共通（`core`）で、DB へのアクセスだけを 2 つのライブラリで書き分けている。
+どれを選んでも API の動きは同じ（同じスモークテストと E2E テストが通る）。
 
 | ディレクトリ | ライブラリ | 読み取り | 書き込み |
 |---|---|---|---|
 | `mssql-simple/` | [mssql-simple](https://hackage.haskell.org/package/mssql-simple) | ストアド（`callProc`。行は `FromRow` で列の順に受け取る） | ストアド |
+| `hdbc/` | [HDBC](https://hackage.haskell.org/package/HDBC) + [HDBC-mssql](https://hackage.haskell.org/package/HDBC-mssql) | SQL 文を文字列で書き、`?` のプレースホルダーで値を渡す（`quickQuery'`。行は `[SqlValue]`） | ストアド（`EXEC ... @a = ?`） |
 
-方針:
+どのバックエンドも共通の方針:
 
 - **書き込みはすべてストアドプロシージャ**（`../sql/05_create_procedures.sql`）。接続ユーザー（`wp_like_web`）はテーブルに書き込めない（`app_web_role` は SELECT と EXECUTE だけ）。業務エラー（ストアドの THROW 50001〜50005）は HTTP のステータスに変換する。
 - **パスワードハッシュとセッションはストアドで読む**（`user_get_auth` / `session_get_user`）。`users.password_hash` 列と `sessions` テーブルは直接読めない（DENY）。
-- 読み取りもストアドで行う。
+- それ以外の読み取りは、`mssql-simple/` はストアド、ほかはそのライブラリらしい書き方でテーブルを SELECT する。条件・並び順・総件数はストアドと同じ（公開中の判定は DB の時刻 `SYSUTCDATETIME()` で行う）。
 - 接続ユーザーの既定スキーマが `app` なので、テーブル名・ストアド名に `app.` は付けない。
 - 1 回の操作（API の 1 リクエストの DB アクセス）は 1 つのトランザクション（`mssql-simple/` はストアド単位）。
 
@@ -21,7 +23,7 @@ GHC 9.4 以降と cabal が必要（GHC 9.4.7 で動作確認）。バックエ�
 
 ```bash
 cd server
-WP_LIKE_DB_PASSWORD='...' ./run.sh mssql-simple
+WP_LIKE_DB_PASSWORD='...' ./run.sh mssql-simple   # または hdbc
 ```
 
 `run.sh` はそのバックエンドのディレクトリで `cabal run wp-like-server-<バックエンド>` を実行する
@@ -29,10 +31,10 @@ WP_LIKE_DB_PASSWORD='...' ./run.sh mssql-simple
 指定しなければ `true` / `false` にする。直接ビルド・起動するなら:
 
 ```bash
-cd server/mssql-simple
+cd server/hdbc
 cabal build
 WP_LIKE_DB_PASSWORD='...' WP_LIKE_DB_TRUST_SERVER_CERTIFICATE=true WP_LIKE_COOKIE_SECURE=false \
-  cabal run wp-like-server-mssql-simple
+  cabal run wp-like-server-hdbc
 ```
 
 `GET /api/health` の `backend` で、動いているバックエンドがわかる。
@@ -58,6 +60,7 @@ WP_LIKE_DB_PASSWORD='...' WP_LIKE_DB_TRUST_SERVER_CERTIFICATE=true WP_LIKE_COOKI
 server/
   core/          共通（パッケージ wp-like-core）: API、認証、設定、モデル、Repo（DB アクセスの関数の組）
   mssql-simple/  バックエンド（wp-like-mssql-simple）
+  hdbc/          バックエンド（wp-like-hdbc）
   run.sh         バックエンドを選んで起動する
   test/          スモークテスト、業務ルールのテスト
 ```
@@ -84,10 +87,15 @@ server/
 | `WpLike.Backend.MssqlSimple` | ストアドの呼び出し（1 ストアド 1 関数） |
 | `WpLike.Backend.MssqlSimple.Db` | 接続プール（resource-pool）とストアドの呼び出し |
 | `WpLike.Backend.MssqlSimple.Rows` | ストアドの結果の行（`FromRow`）。varchar の列は mssql-simple では `ByteString` でしか受け取れないので `Text` に直す |
+| `WpLike.Backend.HDBC` | 読み取りの SQL（条件は文字列と値のリストで組み立てる）とストアドの呼び出し |
+| `WpLike.Backend.HDBC.Db` | 接続プールとトランザクション（HDBC-mssql は暗黙のトランザクション。成功で commit、例外で rollback） |
+| `WpLike.Backend.HDBC.Convert` | `[SqlValue]` の行とモデルの変換 |
 
 ### ライブラリごとの注意
 
 - **mssql-simple**: varchar の列は `ByteString` でしか受け取れない（`Text` は nvarchar だけ）。
+- **HDBC-mssql**: 暗黙のトランザクション（`commit` するまで確定しない）。`?` は `sp_executesql` のパラメーターになる。
+  datetime2 は `SqlLocalTime`（タイムゾーンなし。DB には UTC で入れている）。エラー番号は `SqlError` の `seNativeError`。
 
 ## API
 

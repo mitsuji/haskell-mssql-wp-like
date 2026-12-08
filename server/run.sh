@@ -3,7 +3,7 @@
 # バックエンドを選んでサーバーを起動する
 #
 #   使い方: ./run.sh <バックエンド> [cabal run の追加の引数...]
-#     バックエンド: mssql-simple
+#     バックエンド: mssql-simple | hdbc
 #
 #   設定は環境変数（README.md の「設定」）。開発用の既定値:
 #     WP_LIKE_DB_PASSWORD は必須。
@@ -12,7 +12,7 @@
 set -euo pipefail
 
 cd "$(dirname "$0")"
-BACKENDS=(mssql-simple)
+BACKENDS=(mssql-simple hdbc)
 
 backend="${1:-}"
 if [[ ! " ${BACKENDS[*]} " == *" $backend "* ]]; then
