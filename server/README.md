@@ -9,7 +9,7 @@
 
 ## ビルドと起動
 
-GHC 9.4 以降と cabal が必要（GHC 9.4.7 で動作確認）。GHC 9.12 以降では mssql-simple 0.7.1 の template-haskell の上限に掛かるので、`cabal.project` の `allow-newer` でその上限だけを外している。
+GHC 9.4 以降と cabal が必要（GHC 9.4.7 で動作確認）。
 
 ```bash
 cd server

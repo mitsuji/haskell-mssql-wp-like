@@ -1,9 +1,5 @@
 packages: .
 
 -- 再現性のため Hackage の索引の時点を固定する（更新するときはこの日時を進める）
-index-state: hackage.haskell.org 2026-12-06T00:00:00Z
+index-state: hackage.haskell.org 2026-12-08T00:00:00Z
 
--- mssql-simple 0.7.1 は template-haskell < 2.24 を要求するが、GHC 9.12 以降は 2.24 以上が同梱で
--- 入れ替えられない。使っている TH の機能（InstanceD・ConT・VarE・mkName など）は変わっていないので、
--- この上限だけを外す。mssql-simple の上限が上がったら消してよい。
-allow-newer: mssql-simple:template-haskell
