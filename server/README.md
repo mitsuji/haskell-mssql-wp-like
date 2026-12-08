@@ -62,7 +62,7 @@ server/
   mssql-simple/  バックエンド（wp-like-mssql-simple）
   hdbc/          バックエンド（wp-like-hdbc）
   run.sh         バックエンドを選んで起動する
-  test/          スモークテスト、業務ルールのテスト
+  test/          スモークテスト、全バックエンドのテスト
 ```
 
 各バックエンドは `newRepo :: Config -> IO Repo` を用意し、`app/Main.hs` で `runServer newRepo` するだけ。
@@ -192,6 +192,19 @@ server/
 ```bash
 BASE_URL=http://localhost:3000 test/smoke.sh
 ```
+
+### 全バックエンド
+
+バックエンドごとに、ビルド → DB の作り直し（`../sql/setup.sh`）→ 起動 → スモークテスト → E2E テスト（`../client/tests/e2e.test.mjs`。Playwright が要る）を順に行う。
+続けて業務ルールのテスト（`test/rules.sh`）を流し、出力を `test/rules.expected` と比べる。
+`../sql/setup.sh` と同じ環境変数（`SQLCMDPASSWORD`、`APP_PASSWORD`、必要なら `SQLCMD_CONTAINER` など）を渡す。
+
+```bash
+SQLCMD_CONTAINER=mssql SQLCMDPASSWORD='...' APP_PASSWORD='...' test/all-backends.sh          # すべて
+SQLCMD_CONTAINER=mssql SQLCMDPASSWORD='...' APP_PASSWORD='...' test/all-backends.sh hdbc     # 指定したものだけ
+```
+
+`E2E=0` で E2E を省く。ログは `LOG_DIR`（既定は一時ディレクトリ）に残る。
 
 ### 業務ルール
 

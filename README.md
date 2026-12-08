@@ -32,3 +32,4 @@ WP_LIKE_DB_PASSWORD='<Web 用のパスワード>' ./run.sh hdbc     # mssql-simp
 - DB: `sql/tests/run_tests.sh`（tSQLt）
 - サーバー: `server/test/smoke.sh`（起動中のサーバーに API のシナリオを流す）
 - クライアント: `client/tests/unit.test.mjs`、`client/tests/e2e.test.mjs`（Playwright）
+- 全バックエンド: `server/test/all-backends.sh`（バックエンドごとに DB を作り直し、スモークテスト、E2E テスト、業務ルールのテスト（ストアドの結果との比較）を流す）
