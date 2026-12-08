@@ -1,0 +1,2 @@
+# 生成物（client/tests/make-pdf.mjs で作るスクリーンショットの PDF など）
+docs/*.pdf

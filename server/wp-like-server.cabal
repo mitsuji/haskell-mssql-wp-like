@@ -1,0 +1,65 @@
+cabal-version:      3.0
+name:               wp-like-server
+version:            0.1.0.0
+synopsis:           Blog server (Scotty + mssql-simple)
+license:            NONE
+build-type:         Simple
+
+common warnings
+    ghc-options: -Wall -Wcompat -Widentities -Wincomplete-uni-patterns
+                 -Wincomplete-record-updates -Wredundant-constraints
+
+common deps
+    default-language: GHC2021
+    default-extensions:
+        DeriveAnyClass
+        DeriveGeneric
+        DerivingStrategies
+        DuplicateRecordFields
+        LambdaCase
+        OverloadedRecordDot
+        OverloadedStrings
+    build-depends:
+        base                  >= 4.17 && < 5,
+        aeson                 >= 2.1  && < 2.3,
+        bytestring            >= 0.11 && < 0.13,
+        text                  >= 2.0  && < 2.2,
+        time                  >= 1.12 && < 1.15
+
+library
+    import:           warnings, deps
+    hs-source-dirs:   src
+    exposed-modules:
+        WpLike.Api
+        WpLike.Auth
+        WpLike.Config
+        WpLike.Db
+        WpLike.Error
+        WpLike.Model
+        WpLike.Repo
+    build-depends:
+        case-insensitive      >= 1.2  && < 1.3,
+        cookie                >= 0.4  && < 0.6,
+        crypton               >= 1.0  && < 1.1,
+        directory             >= 1.3  && < 1.4,
+        filepath              >= 1.4  && < 1.6,
+        http-types            >= 0.12 && < 0.13,
+        mssql-simple          >= 0.7.2 && < 0.8,
+        ms-tds                >= 0.5  && < 0.6,
+        memory                >= 0.18 && < 0.19,
+        resource-pool         >= 0.4  && < 0.6,
+        scotty                >= 0.22 && < 0.31,
+        wai                   >= 3.2  && < 3.3,
+        wai-extra             >= 3.1  && < 3.2,
+        wai-middleware-static >= 0.9  && < 0.10,
+        warp                  >= 3.3  && < 3.5
+
+executable wp-like-server
+    import:           warnings, deps
+    hs-source-dirs:   app
+    main-is:          Main.hs
+    ghc-options:      -threaded -rtsopts -with-rtsopts=-N
+    build-depends:
+        wp-like-server,
+        wai-extra,
+        warp
