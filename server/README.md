@@ -237,11 +237,11 @@ BASE_URL=http://localhost:3000 test/smoke.sh
 
 バックエンドごとに、ビルド → DB の作り直し（`../sql/setup.sh`）→ 起動 → スモークテスト → E2E テスト（`../client/tests/e2e.test.mjs`。Playwright が要る）を順に行う。
 続けて業務ルールのテスト（`test/rules.sh`）を流し、出力を `test/rules.expected` と比べる。
-`../sql/setup.sh` と同じ環境変数（`SQLCMDPASSWORD`、`APP_PASSWORD`、必要なら `SQLCMD_CONTAINER` など）を渡す。
+`../sql/setup.sh` と同じ環境変数（`SQLCMDPASSWORD`、`APP_PASSWORD`、`WRITER_PASSWORD`、必要なら `SQLCMD_CONTAINER` など）を渡す。
 
 ```bash
-SQLCMD_CONTAINER=mssql SQLCMDPASSWORD='...' APP_PASSWORD='...' test/all-backends.sh          # すべて
-SQLCMD_CONTAINER=mssql SQLCMDPASSWORD='...' APP_PASSWORD='...' test/all-backends.sh hdbc     # 指定したものだけ
+SQLCMD_CONTAINER=mssql SQLCMDPASSWORD='...' APP_PASSWORD='...' WRITER_PASSWORD='...' test/all-backends.sh          # すべて
+SQLCMD_CONTAINER=mssql SQLCMDPASSWORD='...' APP_PASSWORD='...' WRITER_PASSWORD='...' test/all-backends.sh hrr      # 指定したものだけ
 ```
 
 `E2E=0` で E2E を省く。ログは `LOG_DIR`（既定は一時ディレクトリ）に残る。
