@@ -1,7 +1,7 @@
-# server — Haskell サーバー（Scotty + 3 種類の DB ライブラリ）
+# server — Haskell サーバー（Scotty + 4 種類の DB ライブラリ）
 
 ブログの JSON API と、クライアント (Vue) の静的ファイルを配信する。
-API・認証・ルーティングは共通（`core`）で、DB へのアクセスだけを 3 つのライブラリで書き分けている。
+API・認証・ルーティングは共通（`core`）で、DB へのアクセスだけを 4 つのライブラリで書き分けている。
 どれを選んでも API の動きは同じ（同じスモークテストと E2E テストが通る）。
 
 | ディレクトリ | ライブラリ | 読み取り | 書き込み |
@@ -9,13 +9,14 @@ API・認証・ルーティングは共通（`core`）で、DB へのアクセ�
 | `mssql-simple/` | [mssql-simple](https://hackage.haskell.org/package/mssql-simple) | ストアド（`callProc`。行は `FromRow` で列の順に受け取る） | ストアド |
 | `hdbc/` | [HDBC](https://hackage.haskell.org/package/HDBC) + [HDBC-mssql](https://hackage.haskell.org/package/HDBC-mssql) | SQL 文を文字列で書き、`?` のプレースホルダーで値を渡す（`quickQuery'`。行は `[SqlValue]`） | ストアド（`EXEC ... @a = ?`） |
 | `hrr/` | [HRR](https://hackage.haskell.org/package/relational-query)（relational-query-HDBC）+ HDBC-mssql | テーブル定義（`defineTableDefault`）から型付きの `Relation` を組み立てる（結合、集計、ウィンドウ関数、部分問い合わせ、プレースホルダー） | `insertValue` / `update` / `delete` とプレースホルダー（直接書き込み） |
+| `persistent/` | [persistent](https://hackage.haskell.org/package/persistent) + [persistent-mssql](https://hackage.haskell.org/package/persistent-mssql) | エンティティの `get` / `getMany` / `selectList` / `count` とフィルター。集計だけ `rawSql` | エンティティの `insert` / `update` / `updateWhere` / `delete` / `deleteWhere`（直接書き込み） |
 
 どのバックエンドも共通の方針:
 
 - **書き込み**は 2 通り。
   - `mssql-simple/` と `hdbc/` はストアドプロシージャ（`../sql/05_create_procedures.sql`）。接続ユーザー（`wp_like_web`）はテーブルに書き込めない（`app_web_role` は SELECT と EXECUTE だけ）。業務エラー（ストアドの THROW 50001〜50005）は HTTP のステータスに変換する。
-  - `hrr/` は、そのライブラリでテーブルに直接書き込む。接続ユーザーは `wp_like_writer`（`app_writer_role`。`app_web_role` の権限に、sessions 以外のテーブルの INSERT / UPDATE / DELETE を足したもの）。
-    ストアドが DB の中でしていた入力チェックと権限の判定は `core` の `WpLike.Rules` にまとめ（エラーメッセージもストアドと同じ）、重複・存在・「最後の admin」のように DB を読む判定はバックエンドがそのライブラリで書く。1 回の操作を 1 つのトランザクションで行う。
+  - `hrr/` と `persistent/` は、そのライブラリでテーブルに直接書き込む。接続ユーザーは `wp_like_writer`（`app_writer_role`。`app_web_role` の権限に、sessions 以外のテーブルの INSERT / UPDATE / DELETE を足したもの）。
+    ストアドが DB の中でしていた入力チェックと権限の判定は `core` の `WpLike.Rules` にまとめ（エラーメッセージもストアドと同じ）、重複・存在・「最後の admin」のように DB を読む判定は各バックエンドがそのライブラリで書く。1 回の操作を 1 つのトランザクションで行う。
     ストアドとの違いが出ないことは `test/rules.sh`（下記）で確かめている。
 - **パスワード照合とセッションはどのバックエンドもストアド**（`user_get_auth` / `session_*`）。`users.password_hash` 列と `sessions` テーブルは直接読めない（DENY）。
   `sessions` はどのロールも直接書き込めないので、直接書き込むバックエンドも、ユーザーを無効にしたときやパスワードを再設定したときのセッションの削除は `session_delete_user` で行う（ユーザーの削除では外部キーの ON DELETE CASCADE で消える）。
@@ -25,14 +26,15 @@ API・認証・ルーティングは共通（`core`）で、DB へのアクセ�
 
 ## ビルドと起動
 
-GHC 9.4 以降と cabal が必要（GHC 9.4.7 で動作確認）。バックエンドごとに別の cabal プロジェクトになっている。
+GHC 9.4 以降と cabal が必要（GHC 9.4.7 で動作確認）。バックエンドごとに別の cabal プロジェクトになっている
+（persistent-mssql が resource-pool < 0.5 で、mssql-simple 版の resource-pool 0.5 と同じプロジェクトにできないため）。
 
 ```bash
 cd server
-WP_LIKE_DB_PASSWORD='...' ./run.sh mssql-simple   # または hdbc / hrr
+WP_LIKE_DB_PASSWORD='...' ./run.sh mssql-simple   # または hdbc / hrr / persistent
 ```
 
-`hrr` は直接書き込み用のログインで接続する（`run.sh` は `WP_LIKE_DB_USER` の既定を `wp_like_writer` にする）。
+`hrr` と `persistent` は直接書き込み用のログインで接続する（`run.sh` は `WP_LIKE_DB_USER` の既定を `wp_like_writer` にする）。
 `WP_LIKE_DB_PASSWORD` にはそのパスワード（`../sql` の `WRITER_PASSWORD`）を渡す。
 
 `run.sh` はそのバックエンドのディレクトリで `cabal run wp-like-server-<バックエンド>` を実行する
@@ -55,7 +57,7 @@ WP_LIKE_DB_PASSWORD='...' WP_LIKE_DB_TRUST_SERVER_CERTIFICATE=true WP_LIKE_COOKI
 | `WP_LIKE_PORT` | `3000` | HTTP のポート |
 | `WP_LIKE_DB_HOST` / `WP_LIKE_DB_PORT` | `localhost` / `1433` | SQL Server |
 | `WP_LIKE_DB_NAME` | `wp_like` | データベース名 |
-| `WP_LIKE_DB_USER` | `wp_like_web` | 接続ユーザー（`../sql` の `APP_LOGIN`。`hrr` は `WRITER_LOGIN`） |
+| `WP_LIKE_DB_USER` | `wp_like_web` | 接続ユーザー（`../sql` の `APP_LOGIN`。`hrr` / `persistent` は `WRITER_LOGIN`） |
 | `WP_LIKE_DB_PASSWORD` | （必須） | 接続ユーザーのパスワード（`../sql` の `APP_PASSWORD` / `WRITER_PASSWORD`） |
 | `WP_LIKE_DB_TRUST_SERVER_CERTIFICATE` | `false` | サーバー証明書を検証しない。自己署名証明書の開発用サーバー（Docker など）だけ `true` |
 | `WP_LIKE_DB_POOL_SIZE` | `10` | 接続プールの最大数 |
@@ -71,6 +73,7 @@ server/
   mssql-simple/  バックエンド（wp-like-mssql-simple）
   hdbc/          バックエンド（wp-like-hdbc）
   hrr/           バックエンド（wp-like-hrr。hdbc/ の接続プールとセッションのストアド呼び出しを使う）
+  persistent/    バックエンド（wp-like-persistent）
   run.sh         バックエンドを選んで起動する
   test/          スモークテスト、全バックエンドのテスト
 ```
@@ -106,6 +109,8 @@ server/
 | `WpLike.Backend.HRR.Write` | 書き込みの `Insert` / `Update` / `Delete` と、判定に使う `Relation` |
 | `WpLike.Backend.HRR.Params` | プレースホルダーに渡すレコード（`makeRelationalRecord`） |
 | `WpLike.Backend.HRR.Table.*` | テーブル定義（`defineTableDefault`。列名が重なるので 1 テーブル 1 モジュール）。`UserAccounts` は password_hash を含む書き込み専用の users |
+| `WpLike.Backend.Persistent` | エンティティでの読み書きと、セッションのストアドの呼び出し |
+| `WpLike.Backend.Persistent.Schema` | エンティティ（既存のテーブルに合わせる。マイグレーションは使わない）。`Role` / `PostStatus` の `PersistField`。users は読み取り用の `DbUser`（password_hash なし）と書き込み専用の `DbUserAccount` の 2 つ |
 
 ### ライブラリごとの注意
 
@@ -123,9 +128,14 @@ server/
   T-SQL の形（`UPDATE T0 SET ... FROM app.users T0 WHERE ...`、`DELETE T0 FROM app.users T0 WHERE ...`）に直している。
   INSERT は生成された id を返さず、`?` 付きの文は `sp_executesql` で実行されるので `SCOPE_IDENTITY()` も使えない。作った行は一意の列（ログイン名、スラッグ）で読み直す。
   プレースホルダーのレコードは SQL に現れる順に値を並べる（フィールドの順と SQL の順を合わせる）。
+- **persistent**: 既存のテーブルの `IDENTITY` の int の主キーは `Id Int sql=..._id`（キーは `DbUserKey` など。`toSqlKey` は使えない）。
+  LIKE は `BackendSpecificFilter " LIKE "`（前後の空白が要る）。
+  条件のない `count`（`SELECT COUNT(*)`）は、列の DENY があるテーブル（users）では拒否されるので、常に真の条件を付ける。
+  結合や集計はクエリで書けないので、キーの一覧でまとめて読む（`getMany`, `<-.`）か `rawSql`。
+  `insert` で `IDENTITY` の id を受け取るには `Id` の行に `default=IDENTITY` が要る（`OUTPUT INSERTED` で返る）。
 - **直接書き込みの「最後の admin」**: admin を降格・無効化・削除するときは、先にアクティブな admin の行を値を変えずに更新して（`SET role = role`）
   排他ロックを取ってから数える。行の版を読むだけ（READ_COMMITTED_SNAPSHOT）では、2 人を同時に降格したときに admin がいなくなりうる。
-  HRR ではロックのヒント（UPDLOCK）を書けないための方法で、ストアドの UPDLOCK / HOLDLOCK とも互いに待ち合う。
+  HRR も persistent もロックのヒント（UPDLOCK）を書けないための方法で、ストアドの UPDLOCK / HOLDLOCK とも互いに待ち合う。
 
 ## API
 
@@ -241,7 +251,7 @@ SQLCMD_CONTAINER=mssql SQLCMDPASSWORD='...' APP_PASSWORD='...' test/all-backends
 `test/rules.sh` は、ストアドが持っていた業務ルール（重複、最後の admin、記事のあるユーザーの削除と引き継ぎ、
 既定カテゴリの保護、記事の編集権限、公開日時の決め方、無効化・パスワード再設定でのセッションの削除など）を API で試し、
 結果（ステータス、エラー、選んだ項目）を 1 行ずつ出力する。`test/rules.expected` はストアドで書き込む `mssql-simple` の出力で、
-直接書き込む `hrr` がこれと一致することで、ストアドと同じ動きになっていることを確かめる。
+直接書き込む `hrr` / `persistent` がこれと一致することで、ストアドと同じ動きになっていることを確かめる。
 
 ```bash
 BASE_URL=http://localhost:3000 test/rules.sh | diff test/rules.expected -

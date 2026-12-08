@@ -6,7 +6,7 @@
 #           diff test/rules.expected out.txt
 #
 #   ストアドで書き込むバックエンド（mssql-simple）の出力を test/rules.expected にしてあり、
-#   テーブルへ直接書き込むバックエンド（hrr）が同じ結果になることを確かめる。
+#   テーブルへ直接書き込むバックエンド（hrr, persistent）が同じ結果になることを確かめる。
 #   出力には id や日時を含めない（データの有無や、値が同じかどうかだけを出す）。
 #
 #   前提: 初期データの admin / admin があり、admin がただ一人の有効な admin であること。

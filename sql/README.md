@@ -180,7 +180,7 @@ users ─┬─< sessions
 
 列の型は mssql-simple（ms-tds）が扱える型だけを使っている。
 以下はストアドの結果を mssql-simple で受け取るときの対応（`../server/mssql-simple`）。
-ほかのバックエンド（HDBC-mssql, HRR）はテーブルを直接 SELECT し、varchar も `Text`（`String`）で読める（`../server/README.md`）。
+ほかのバックエンド（HDBC-mssql, HRR, persistent-mssql）はテーブルを直接 SELECT し、varchar も `Text`（`String`）で読める（`../server/README.md`）。
 
 | SQL Server | Haskell |
 |---|---|
