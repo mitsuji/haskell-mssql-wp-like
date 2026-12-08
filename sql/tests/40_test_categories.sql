@@ -1,8 +1,8 @@
 /*
  * 40_test_categories.sql
- *   カテゴリ関連ストアドの単体テスト（テストクラス test_categories）
+ *   Unit tests for the category stored procedures (test class test_categories)
  *
- *   テストは app_owner で実行し、テスト対象を呼ぶところだけ app_reader に切り替える。
+ *   Tests run as app_owner and switch to app_reader only where the code under test is called.
  */
 :on error exit
 SET NOCOUNT ON;
@@ -28,7 +28,7 @@ GO
  * category_create
  * ------------------------------------------------------------------------ */
 
--- 名前の前後の空白を取り除き、空の説明は NULL にする
+-- Trims whitespace around the name and stores an empty description as NULL
 CREATE PROCEDURE test_categories.[test category_create inserts a category and returns the row]
 AS
 BEGIN
@@ -112,7 +112,7 @@ BEGIN
 END;
 GO
 
--- 自分自身の名前・スラッグのままなら重複扱いしない
+-- Keeping its own name and slug is not treated as a duplicate
 CREATE PROCEDURE test_categories.[test category_update allows keeping its own name and slug]
 AS
 BEGIN
@@ -128,7 +128,7 @@ BEGIN
 END;
 GO
 
--- 「未分類」のスラッグは変更できない（記事の既定のカテゴリをスラッグで探すため）
+-- The slug of "Uncategorized" cannot be changed (the default category for posts is looked up by slug)
 CREATE PROCEDURE test_categories.[test category_update rejects changing the slug of uncategorized]
 AS
 BEGIN
@@ -141,7 +141,7 @@ BEGIN
 END;
 GO
 
--- 「未分類」でも名前と説明は変更できる
+-- "Uncategorized" can still have its name and description changed
 CREATE PROCEDURE test_categories.[test category_update allows renaming uncategorized]
 AS
 BEGIN
@@ -220,7 +220,7 @@ BEGIN
 END;
 GO
 
--- 「未分類」は記事の既定のカテゴリなので削除できない
+-- "Uncategorized" is the default category for posts, so it cannot be deleted
 CREATE PROCEDURE test_categories.[test category_delete rejects the uncategorized category]
 AS
 BEGIN
@@ -237,7 +237,7 @@ GO
  * category_list
  * ------------------------------------------------------------------------ */
 
--- 名前順。post_count は全記事、published_post_count は公開中（公開日時が過去）の記事だけ
+-- Ordered by name. post_count counts all posts; published_post_count counts only published posts (publish date in the past)
 CREATE PROCEDURE test_categories.[test category_list counts all and published posts ordered by name]
 AS
 BEGIN

@@ -1,7 +1,7 @@
 cabal-version:      3.0
 name:               wp-like-persistent
 version:            0.1.0.0
-synopsis:           wp-like のバックエンド: persistent（persistent-mssql）
+synopsis:           wp-like backend: persistent (persistent-mssql)
 license:            NONE
 build-type:         Simple
 

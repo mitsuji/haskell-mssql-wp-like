@@ -4,14 +4,14 @@
 {-# LANGUAGE MultiParamTypeClasses #-}
 {-# LANGUAGE TemplateHaskell #-}
 
--- | テーブル app.users
+-- | Table app.users
 --
--- password_hash は Web 用ログインから読めない（列の DENY）ので、ここには書かない。
--- SELECT は列を並べて書かれるので、ほかの列は読める。
+-- password_hash cannot be read by the web login (column DENY), so it is not listed here.
+-- SELECTs list columns explicitly, so the other columns can be read.
 --
--- 列は手で書く（defineTableFromDB はコンパイル時に DB への接続が要るので使わない）。
--- 列の型は HDBC-mssql の値の型に合わせる: int → Int32, bit → Bool, datetime2 → LocalTime,
--- nvarchar / varchar → Text。
+-- Columns are written by hand (defineTableFromDB is not used because it needs a DB connection at compile time).
+-- Column types match HDBC-mssql value types: int -> Int32, bit -> Bool, datetime2 -> LocalTime,
+-- nvarchar / varchar -> Text.
 module WpLike.Backend.HRR.Table.Users where
 
 import Data.Int (Int32)

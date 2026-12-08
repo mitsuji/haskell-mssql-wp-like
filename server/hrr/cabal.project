@@ -1,7 +1,7 @@
--- wp-like のバックエンド: HRR（relational-query）+ HDBC-mssql
---   cabal build / cabal run wp-like-server-hrr（このディレクトリで）
--- 接続プールとセッションのストアドの呼び出しは ../hdbc のものを使う
+-- wp-like backend: HRR (relational-query) + HDBC-mssql
+--   cabal build / cabal run wp-like-server-hrr (in this directory)
+-- Uses the connection pool and session stored procedure calls from ../hdbc
 packages: . ../core ../hdbc
 
--- 再現性のため Hackage の索引の時点を固定する（更新するときはこの日時を進める）
+-- Pin the Hackage index state for reproducibility (advance this timestamp to update)
 index-state: hackage.haskell.org 2026-12-08T00:40:50Z

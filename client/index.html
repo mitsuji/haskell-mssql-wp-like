@@ -19,14 +19,14 @@
   <div id="app"><p class="boot">読み込み中…</p></div>
 
   <!--
-    テンプレート（template: '#tpl-...' で参照する）
+    Templates (referenced with template: '#tpl-...')
 
-    HTML として解析されるので、Vue の単一ファイルコンポーネントとの違いに注意:
-    * 属性名は小文字になる → props はケバブケース（:per-page）
-    * 自己終了タグ（<app-pager />）は使えない → 閉じタグを書く
+    These are parsed as HTML, so note the differences from Vue single-file components:
+    * attribute names are lowercased -> use kebab-case for props (:per-page)
+    * self-closing tags (<app-pager />) cannot be used -> write closing tags
   -->
 
-  <!-- ===== アプリ全体 ===== -->
+  <!-- ===== App ===== -->
   <template id="tpl-app">
     <router-view></router-view>
     <div class="toasts" aria-live="polite">
@@ -51,7 +51,7 @@
     <span class="badge" :class="'badge-' + status">{{ label }}</span>
   </template>
 
-  <!-- ===== 公開側 ===== -->
+  <!-- ===== Public site ===== -->
   <template id="tpl-public-layout">
     <div class="site">
       <header class="site-header">
@@ -156,7 +156,7 @@
     </div>
   </template>
 
-  <!-- ===== ログイン ===== -->
+  <!-- ===== Login ===== -->
   <template id="tpl-login">
     <div class="login-page">
       <form class="login-box" novalidate @submit.prevent="submit">
@@ -179,7 +179,7 @@
     </div>
   </template>
 
-  <!-- ===== 管理画面 ===== -->
+  <!-- ===== Admin screens ===== -->
   <template id="tpl-admin-layout">
     <div class="admin" :class="{ 'menu-open': menuOpen }">
       <header class="admin-bar">

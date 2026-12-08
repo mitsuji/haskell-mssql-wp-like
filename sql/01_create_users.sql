@@ -1,34 +1,36 @@
 /*
  * 01_create_users.sql
- *   データベース・ログイン・ユーザー・スキーマの作成
+ *   Creates the database, logins, users, and schema.
  *
- *   - app_owner : ログインなしユーザー（WITHOUT LOGIN）。スキーマ app の所有者。
- *                 既定スキーマが app なので、以降のスクリプトは
- *                 EXECUTE AS USER = 'app_owner' で実行すれば "app." を書かずに
- *                 オブジェクトを作成・参照できる。
- *   - app_reader : ログインなしユーザー（WITHOUT LOGIN）。既定スキーマ app。
- *                 スキーマ app の全オブジェクトの読み取り (SELECT) と実行 (EXECUTE) のみ。
- *                 tSQLt の単体テストは app_owner で実行し、テスト対象のストアドを
- *                 呼ぶ直前に EXECUTE AS USER = 'app_reader' で切り替え、REVERT で戻す。
- *                 そのため app_owner に app_reader の IMPERSONATE 権限を付与する。
- *   - app_web_role : Web アプリ用のデータベースロール。
- *                 スキーマ app の SELECT と EXECUTE。追加・更新・削除の権限は持たず、
- *                 書き込みはストアド経由（所有権の連鎖）でのみ行う。
- *                 password_hash 列と sessions テーブルの直接参照は
- *                 02_create_tables.sql でテーブル作成後に DENY する。
- *   - app_writer_role : テーブルへ直接書き込む Web アプリ用のデータベースロール
- *                 （../server の hrr / persistent バックエンド）。app_web_role のメンバーなので
- *                 その権限（SELECT, EXECUTE）と DENY をそのまま持ち、さらに users, categories,
- *                 posts, post_categories の INSERT / UPDATE / DELETE を持つ（02_create_tables.sql
- *                 でテーブル作成後に GRANT する）。sessions には書き込めない（ストアド経由）。
- *   - $(APP_LOGIN) : Haskell サーバが接続するログイン/ユーザー（書き込みはストアド経由。
- *                 mssql-simple / hdbc バックエンド）。既定スキーマ app、app_web_role のメンバー。
- *   - $(WRITER_LOGIN) : テーブルへ直接書き込むバックエンド（hrr / persistent）が接続する
- *                 ログイン/ユーザー。既定スキーマ app、app_writer_role のメンバー。
- *                 WRITER_ENABLED = 1 のときだけ作る。
+ *   - app_owner : User without a login (WITHOUT LOGIN). Owner of schema app.
+ *                 Its default schema is app, so later scripts run with
+ *                 EXECUTE AS USER = 'app_owner' can create and reference objects
+ *                 without writing "app.".
+ *   - app_reader : User without a login (WITHOUT LOGIN). Default schema app.
+ *                 Only reads (SELECT) and executes (EXECUTE) all objects in schema app.
+ *                 tSQLt unit tests run as app_owner, switch with
+ *                 EXECUTE AS USER = 'app_reader' right before calling the stored procedure
+ *                 under test, and switch back with REVERT.
+ *                 Therefore app_owner is granted IMPERSONATE on app_reader.
+ *   - app_web_role : Database role for the web app.
+ *                 SELECT and EXECUTE on schema app. It has no insert/update/delete
+ *                 permissions; writes happen only through stored procedures (ownership chaining).
+ *                 Direct access to the password_hash column and the sessions table is
+ *                 DENYed in 02_create_tables.sql after the tables are created.
+ *   - app_writer_role : Database role for web apps that write to tables directly
+ *                 (the hrr / persistent backends in ../server). As a member of app_web_role
+ *                 it inherits that role's permissions (SELECT, EXECUTE) and DENYs, and also has
+ *                 INSERT / UPDATE / DELETE on users, categories, posts, post_categories
+ *                 (GRANTed in 02_create_tables.sql after the tables are created).
+ *                 It cannot write to sessions (stored procedures only).
+ *   - $(APP_LOGIN) : Login/user the Haskell server connects as (writes go through stored
+ *                 procedures; mssql-simple / hdbc backends). Default schema app, member of app_web_role.
+ *   - $(WRITER_LOGIN) : Login/user that the backends writing tables directly (hrr / persistent)
+ *                 connect as. Default schema app, member of app_writer_role.
+ *                 Created only when WRITER_ENABLED = 1.
  *
- *   sqlcmd 変数: DB_NAME, APP_LOGIN, APP_PASSWORD, WRITER_ENABLED, WRITER_LOGIN, WRITER_PASSWORD
- *   sysadmin 相当の権限で実行すること。何度実行しても安全（冪等）。
+ *   sqlcmd variables: DB_NAME, APP_LOGIN, APP_PASSWORD, WRITER_ENABLED, WRITER_LOGIN, WRITER_PASSWORD
+ *   Run with sysadmin-level permissions. Safe to run repeatedly (idempotent).
  */
 :on error exit
 SET NOCOUNT ON;
@@ -43,21 +45,21 @@ BEGIN
 END
 GO
 
--- OPENJSON / STRING_AGG などを使うため互換性レベル 130 以上を保証
+-- Ensure compatibility level 130 or higher, required for OPENJSON / STRING_AGG etc.
 IF (SELECT compatibility_level FROM sys.databases WHERE name = N'$(DB_NAME)') < 130
 BEGIN
     ALTER DATABASE [$(DB_NAME)] SET COMPATIBILITY_LEVEL = 150;
 END
 GO
 
--- 行のバージョン管理を有効にする
---   READ_COMMITTED_SNAPSHOT : 既定の READ COMMITTED で、読み取りが書き込みを待たない
---                             （直前にコミットされた版を読む）。共有ロックを取らないので
---                             読み取りと書き込みの間のブロッキング・デッドロックがなくなり、
---                             NOLOCK などのヒントは不要。
---   ALLOW_SNAPSHOT_ISOLATION : 複数の SELECT を同じ時点のデータで読みたいときに
---                             SET TRANSACTION ISOLATION LEVEL SNAPSHOT を使えるようにする。
---   READ_COMMITTED_SNAPSHOT の変更は他の接続を切断するので、OFF のときだけ実行する。
+-- Enable row versioning
+--   READ_COMMITTED_SNAPSHOT : Under the default READ COMMITTED, reads do not wait for writes
+--                             (they read the last committed version). No shared locks are taken,
+--                             so blocking and deadlocks between readers and writers go away,
+--                             and hints such as NOLOCK are unnecessary.
+--   ALLOW_SNAPSHOT_ISOLATION : Allows SET TRANSACTION ISOLATION LEVEL SNAPSHOT when several
+--                             SELECTs need to read data as of the same point in time.
+--   Changing READ_COMMITTED_SNAPSHOT disconnects other sessions, so run it only when it is OFF.
 IF EXISTS (SELECT 1 FROM sys.databases
            WHERE name = N'$(DB_NAME)' AND is_read_committed_snapshot_on = 0)
 BEGIN
@@ -95,7 +97,7 @@ GO
 USE [$(DB_NAME)];
 GO
 
--- 管理用ログインなしユーザー（スキーマ app の所有者）
+-- Administrative user without a login (owner of schema app)
 IF USER_ID(N'app_owner') IS NULL
 BEGIN
     CREATE USER app_owner WITHOUT LOGIN WITH DEFAULT_SCHEMA = app;
@@ -108,12 +110,12 @@ BEGIN
 END
 GO
 
--- app_owner がスキーマ app 内にオブジェクトを作れるようにする
--- （スキーマに対する ALTER は所有者なので暗黙に持っている）
+-- Allow app_owner to create objects in schema app
+-- (as the owner, it implicitly has ALTER on the schema)
 GRANT CREATE TABLE, CREATE VIEW, CREATE PROCEDURE, CREATE FUNCTION, CREATE TYPE TO app_owner;
 GO
 
--- 読み取りと実行だけのログインなしユーザー（単体テストなど用）
+-- User without a login that can only read and execute (for unit tests, etc.)
 IF USER_ID(N'app_reader') IS NULL
 BEGIN
     CREATE USER app_reader WITHOUT LOGIN WITH DEFAULT_SCHEMA = app;
@@ -123,11 +125,11 @@ GO
 GRANT SELECT, EXECUTE ON SCHEMA::app TO app_reader;
 GO
 
--- 単体テストの中で app_owner から app_reader に切り替えられるようにする
+-- Allow switching from app_owner to app_reader inside unit tests
 GRANT IMPERSONATE ON USER::app_reader TO app_owner;
 GO
 
--- Web アプリ用ロール（読み取り + ストアド実行。直接の追加・更新・削除は不可）
+-- Role for the web app (read + execute stored procedures; no direct insert/update/delete)
 IF DATABASE_PRINCIPAL_ID(N'app_web_role') IS NULL
 BEGIN
     CREATE ROLE app_web_role AUTHORIZATION dbo;
@@ -137,7 +139,7 @@ GO
 GRANT SELECT, EXECUTE ON SCHEMA::app TO app_web_role;
 GO
 
--- アプリケーション接続用ユーザー
+-- User for the application connection
 IF USER_ID(N'$(APP_LOGIN)') IS NULL
 BEGIN
     CREATE USER [$(APP_LOGIN)] FOR LOGIN [$(APP_LOGIN)] WITH DEFAULT_SCHEMA = app;
@@ -149,11 +151,11 @@ END
 GO
 
 ALTER ROLE app_web_role ADD MEMBER [$(APP_LOGIN)];
--- 権限はロールで管理する（旧版で直接付与していた権限を外す）
+-- Permissions are managed through the role (remove permissions granted directly by older versions)
 REVOKE EXECUTE ON SCHEMA::app FROM [$(APP_LOGIN)];
 GO
 
--- 直接書き込み用ロール（app_web_role の権限 + テーブルの INSERT / UPDATE / DELETE）
+-- Role for direct writes (app_web_role permissions + INSERT / UPDATE / DELETE on tables)
 IF DATABASE_PRINCIPAL_ID(N'app_writer_role') IS NULL
 BEGIN
     CREATE ROLE app_writer_role AUTHORIZATION dbo;
@@ -163,7 +165,7 @@ GO
 ALTER ROLE app_web_role ADD MEMBER app_writer_role;
 GO
 
--- 直接書き込むバックエンドの接続用ユーザー
+-- Connection user for the backends that write directly
 IF $(WRITER_ENABLED) = 1
 BEGIN
     IF USER_ID(N'$(WRITER_LOGIN)') IS NULL

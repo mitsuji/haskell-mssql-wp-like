@@ -1,4 +1,4 @@
-// 管理画面: ユーザー（admin のみ）とプロフィール（全員）
+// Admin: users (admin only) and profile (everyone)
 import { computed, reactive, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { api, errorMessage } from '../api.js';
@@ -47,7 +47,7 @@ export const AdminUserEditPage = {
     const errors = reactive({ login_name: '', email: '', display_name: '', password: '' });
     const state = reactive({ loading: true, saving: false, loadError: '', error: '' });
     const user = ref(null);
-    const others = ref([]); // 記事の引き継ぎ先の候補
+    const others = ref([]); // candidates to reassign posts to
     const reset = reactive({ password: '', error: '', saving: false });
     const removal = reactive({ reassignTo: '', error: '' });
 

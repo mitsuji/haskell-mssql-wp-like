@@ -1,11 +1,11 @@
 /*
  * 02_create_tables.sql
- *   テーブルの作成（既存テーブルは削除して作り直す ＝ データは消える）
+ *   Creates the tables (existing tables are dropped and recreated = data is lost).
  *
- *   app_owner として実行するので、スキーマ名 app. は書かない。
- *   日時はすべて UTC の datetime2(3)（mssql-simple では UTCTime で受け取れる）。
+ *   Runs as app_owner, so the schema prefix app. is omitted.
+ *   All timestamps are UTC datetime2(3) (mssql-simple reads them as UTCTime).
  *
- *   sqlcmd 変数: DB_NAME
+ *   sqlcmd variables: DB_NAME
  */
 :on error exit
 SET NOCOUNT ON;
@@ -17,7 +17,7 @@ GO
 EXECUTE AS USER = N'app_owner';
 GO
 
--- 依存関係の逆順に削除
+-- Drop in reverse dependency order
 DROP TABLE IF EXISTS post_categories;
 DROP TABLE IF EXISTS posts;
 DROP TABLE IF EXISTS categories;
@@ -26,17 +26,17 @@ DROP TABLE IF EXISTS users;
 GO
 
 ------------------------------------------------------------------------------
--- users : 管理画面にログインするユーザー
---   role: admin  … 全権（ユーザー/カテゴリ管理、全記事の編集）
---         editor … 全記事の編集、カテゴリ管理
---         author … 自分の記事のみ編集
+-- users : users who log in to the admin console
+--   role: admin  : full access (manage users/categories, edit all posts)
+--         editor : edit all posts, manage categories
+--         author : edit own posts only
 ------------------------------------------------------------------------------
 CREATE TABLE users (
     user_id         int IDENTITY(1,1) NOT NULL,
     login_name      nvarchar(60)      NOT NULL,
     email           nvarchar(254)     NOT NULL,
     display_name    nvarchar(100)     NOT NULL,
-    password_hash   varchar(255)      NOT NULL,   -- bcrypt / argon2 の PHC 文字列
+    password_hash   varchar(255)      NOT NULL,   -- bcrypt / argon2 PHC string
     role            varchar(20)       NOT NULL CONSTRAINT df_users_role       DEFAULT ('author'),
     is_active       bit               NOT NULL CONSTRAINT df_users_is_active  DEFAULT (1),
     created_at      datetime2(3)      NOT NULL CONSTRAINT df_users_created_at DEFAULT (SYSUTCDATETIME()),
@@ -51,9 +51,9 @@ CREATE TABLE users (
 GO
 
 ------------------------------------------------------------------------------
--- sessions : ログインセッション
---   session_id にはクッキーに渡すランダムトークンそのものではなく
---   その SHA-256 ハッシュ (32 bytes) を保存する。
+-- sessions : login sessions
+--   session_id stores the SHA-256 hash (32 bytes) of the random token,
+--   not the token itself that is sent in the cookie.
 ------------------------------------------------------------------------------
 CREATE TABLE sessions (
     session_id      binary(32)        NOT NULL,
@@ -68,7 +68,7 @@ CREATE INDEX ix_sessions_expires_at ON sessions (expires_at);
 GO
 
 ------------------------------------------------------------------------------
--- categories : 記事カテゴリ（階層なし）
+-- categories : post categories (flat, no hierarchy)
 ------------------------------------------------------------------------------
 CREATE TABLE categories (
     category_id     int IDENTITY(1,1) NOT NULL,
@@ -84,11 +84,11 @@ CREATE TABLE categories (
 GO
 
 ------------------------------------------------------------------------------
--- posts : ブログ記事
---   status: draft     … 下書き（非公開）
---           published … 公開（published_at <= 現在 のときだけ公開側に表示）
---           private   … 非公開（ログインユーザーのみ）
---   content は HTML（またはクライアント側で解釈する本文）をそのまま保存する。
+-- posts : blog posts
+--   status: draft     : draft (not public)
+--           published : published (shown on the public site only when published_at <= now)
+--           private   : private (logged-in users only)
+--   content is stored as-is: HTML (or body text interpreted on the client side).
 ------------------------------------------------------------------------------
 CREATE TABLE posts (
     post_id         int IDENTITY(1,1) NOT NULL,
@@ -112,7 +112,7 @@ CREATE INDEX ix_posts_author_id           ON posts (author_id);
 GO
 
 ------------------------------------------------------------------------------
--- post_categories : 記事とカテゴリの多対多
+-- post_categories : many-to-many between posts and categories
 ------------------------------------------------------------------------------
 CREATE TABLE post_categories (
     post_id         int NOT NULL,
@@ -125,20 +125,20 @@ CREATE INDEX ix_post_categories_category_id ON post_categories (category_id);
 GO
 
 ------------------------------------------------------------------------------
--- Web アプリ用ロールの参照制限
---   app_web_role はスキーマ app の SELECT を持つが、パスワードハッシュと
---   セッションは直接読ませない（user_get_auth / session_get_user 経由で読む）。
---   テーブルを作り直すと DENY も消えるので、ここで毎回付与する。
+-- Read restrictions for the web app role
+--   app_web_role has SELECT on schema app, but must not read password hashes or
+--   sessions directly (they are read through user_get_auth / session_get_user).
+--   Recreating the tables also drops the DENYs, so they are applied here every time.
 ------------------------------------------------------------------------------
 DENY SELECT ON users (password_hash) TO app_web_role;
 DENY SELECT ON sessions TO app_web_role;
 GO
 
 ------------------------------------------------------------------------------
--- 直接書き込み用ロールの権限（../server の hrr / persistent バックエンド）
---   app_writer_role は app_web_role のメンバー（SELECT, EXECUTE と上の DENY を受け継ぐ）。
---   セッション以外のテーブルに追加・更新・削除できる。業務ルール（入力チェック、権限、
---   「最後の admin」など）はアプリ側で守る。sessions はストアド経由のまま。
+-- Permissions for the direct-write role (the hrr / persistent backends in ../server)
+--   app_writer_role is a member of app_web_role (inherits SELECT, EXECUTE and the DENYs above).
+--   It can insert/update/delete in all tables except sessions. Business rules (input validation,
+--   permissions, "the last admin", etc.) are enforced by the app. sessions stays stored-procedure-only.
 ------------------------------------------------------------------------------
 GRANT INSERT, UPDATE, DELETE ON users           TO app_writer_role;
 GRANT INSERT, UPDATE, DELETE ON categories      TO app_writer_role;

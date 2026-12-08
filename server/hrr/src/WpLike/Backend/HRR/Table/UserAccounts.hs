@@ -4,11 +4,11 @@
 {-# LANGUAGE MultiParamTypeClasses #-}
 {-# LANGUAGE TemplateHaskell #-}
 
--- | テーブル app.users の書き込み用の定義（password_hash を含む）
+-- | Write-side definition of table app.users (includes password_hash)
 --
--- 作成とパスワードの更新だけに使う。SELECT すると password_hash の DENY で失敗するので、
--- 読み取りには "WpLike.Backend.HRR.Table.Users" を使う。
--- 型の名前（Users）や列の名前は Users モジュールと同じなので、qualified で import する。
+-- Used only for creating users and updating passwords. SELECTing it fails due to the DENY on password_hash, so
+-- use "WpLike.Backend.HRR.Table.Users" for reads.
+-- The type name (Users) and column names are the same as in the Users module, so import it qualified.
 module WpLike.Backend.HRR.Table.UserAccounts where
 
 import Data.Int (Int32)

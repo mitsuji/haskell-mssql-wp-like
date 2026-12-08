@@ -1,8 +1,8 @@
 /*
  * 30_test_sessions.sql
- *   セッション関連ストアドの単体テスト（テストクラス test_sessions）
+ *   Unit tests for the session stored procedures (test class test_sessions)
  *
- *   テストは app_owner で実行し、テスト対象を呼ぶところだけ app_reader に切り替える。
+ *   Tests run as app_owner and switch to app_reader only where the code under test is called.
  */
 :on error exit
 SET NOCOUNT ON;
@@ -58,8 +58,8 @@ BEGIN
     DECLARE @user int, @actual test_util.expires_row;
     EXEC test_util.add_user N'taro', @user_id = @user OUTPUT;
     INSERT INTO app.sessions (session_id, user_id, expires_at) VALUES
-        (0x01, @user, DATEADD(MINUTE, -1, SYSUTCDATETIME())),   -- 期限切れ
-        (0x02, @user, DATEADD(MINUTE,  1, SYSUTCDATETIME()));   -- 有効
+        (0x01, @user, DATEADD(MINUTE, -1, SYSUTCDATETIME())),   -- expired
+        (0x02, @user, DATEADD(MINUTE,  1, SYSUTCDATETIME()));   -- valid
 
     EXECUTE AS USER = N'app_reader';
     INSERT INTO @actual EXEC app.session_create 0x03, @user;
@@ -138,8 +138,8 @@ BEGIN
     EXEC test_util.add_user N'taro', @user_id = @user OUTPUT;
     EXEC test_util.add_user N'jiro', 'author', 0, @inactive OUTPUT;
     INSERT INTO app.sessions (session_id, user_id, expires_at) VALUES
-        (0x01, @user,     DATEADD(MINUTE, -1, SYSUTCDATETIME())),   -- 期限切れ
-        (0x02, @inactive, DATEADD(MINUTE,  1, SYSUTCDATETIME()));   -- 無効ユーザー
+        (0x01, @user,     DATEADD(MINUTE, -1, SYSUTCDATETIME())),   -- expired
+        (0x02, @inactive, DATEADD(MINUTE,  1, SYSUTCDATETIME()));   -- inactive user
 
     DECLARE @expired test_util.session_user_row, @inactive_rows test_util.session_user_row,
             @unknown test_util.session_user_row;

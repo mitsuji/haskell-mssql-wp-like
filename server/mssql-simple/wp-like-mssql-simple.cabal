@@ -1,7 +1,7 @@
 cabal-version:      3.0
 name:               wp-like-mssql-simple
 version:            0.1.0.0
-synopsis:           wp-like のバックエンド: mssql-simple（すべてストアドプロシージャ）
+synopsis:           wp-like backend: mssql-simple (stored procedures only)
 license:            NONE
 build-type:         Simple
 

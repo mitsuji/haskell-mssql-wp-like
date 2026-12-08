@@ -1,6 +1,6 @@
--- wp-like のバックエンド: HDBC-mssql
---   cabal build / cabal run wp-like-server-hdbc（このディレクトリで）
+-- wp-like backend: HDBC-mssql
+--   cabal build / cabal run wp-like-server-hdbc (in this directory)
 packages: . ../core
 
--- 再現性のため Hackage の索引の時点を固定する（更新するときはこの日時を進める）
+-- Pin the Hackage index state for reproducibility (advance this timestamp to update)
 index-state: hackage.haskell.org 2026-12-08T00:40:50Z

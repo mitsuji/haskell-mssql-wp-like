@@ -1,45 +1,45 @@
-# server — Haskell サーバー（Scotty + 4 種類の DB ライブラリ）
+# server — Haskell server (Scotty + 4 DB libraries)
 
-ブログの JSON API と、クライアント (Vue) の静的ファイルを配信する。
-API・認証・ルーティングは共通（`core`）で、DB へのアクセスだけを 4 つのライブラリで書き分けている。
-どれを選んでも API の動きは同じ（同じスモークテストと E2E テストが通る）。
+Serves the blog's JSON API and the client's (Vue) static files.
+The API, authentication, and routing are shared (`core`); only DB access is implemented separately with four libraries.
+Whichever you choose, the API behaves the same (the same smoke tests and E2E tests pass).
 
-| ディレクトリ | ライブラリ | 読み取り | 書き込み |
+| Directory | Library | Reads | Writes |
 |---|---|---|---|
-| `mssql-simple/` | [mssql-simple](https://hackage.haskell.org/package/mssql-simple) | ストアド（`callProc`。行は `FromRow` で列の順に受け取る） | ストアド |
-| `hdbc/` | [HDBC](https://hackage.haskell.org/package/HDBC) + [HDBC-mssql](https://hackage.haskell.org/package/HDBC-mssql) | SQL 文を文字列で書き、`?` のプレースホルダーで値を渡す（`quickQuery'`。行は `[SqlValue]`） | ストアド（`EXEC ... @a = ?`） |
-| `hrr/` | [HRR](https://hackage.haskell.org/package/relational-query)（relational-query-HDBC）+ HDBC-mssql | テーブル定義（`defineTableDefault`）から型付きの `Relation` を組み立てる（結合、集計、ウィンドウ関数、部分問い合わせ、プレースホルダー） | `insertValue` / `update` / `delete` とプレースホルダー（直接書き込み） |
-| `persistent/` | [persistent](https://hackage.haskell.org/package/persistent) + [persistent-mssql](https://hackage.haskell.org/package/persistent-mssql) | エンティティの `get` / `getMany` / `selectList` / `count` とフィルター。集計だけ `rawSql` | エンティティの `insert` / `update` / `updateWhere` / `delete` / `deleteWhere`（直接書き込み） |
+| `mssql-simple/` | [mssql-simple](https://hackage.haskell.org/package/mssql-simple) | Stored procedures (`callProc`; rows are received by column position with `FromRow`) | Stored procedures |
+| `hdbc/` | [HDBC](https://hackage.haskell.org/package/HDBC) + [HDBC-mssql](https://hackage.haskell.org/package/HDBC-mssql) | SQL statements written as strings, with values passed via `?` placeholders (`quickQuery'`; rows are `[SqlValue]`) | Stored procedures (`EXEC ... @a = ?`) |
+| `hrr/` | [HRR](https://hackage.haskell.org/package/relational-query) (relational-query-HDBC) + HDBC-mssql | Typed `Relation`s built from table definitions (`defineTableDefault`) (joins, aggregates, window functions, subqueries, placeholders) | `insertValue` / `update` / `delete` with placeholders (writes tables directly) |
+| `persistent/` | [persistent](https://hackage.haskell.org/package/persistent) + [persistent-mssql](https://hackage.haskell.org/package/persistent-mssql) | Entity `get` / `getMany` / `selectList` / `count` with filters; only aggregates use `rawSql` | Entity `insert` / `update` / `updateWhere` / `delete` / `deleteWhere` (writes tables directly) |
 
-どのバックエンドも共通の方針:
+Policies common to all backends:
 
-- **書き込み**は 2 通り。
-  - `mssql-simple/` と `hdbc/` はストアドプロシージャ（`../sql/05_create_procedures.sql`）。接続ユーザー（`wp_like_web`）はテーブルに書き込めない（`app_web_role` は SELECT と EXECUTE だけ）。業務エラー（ストアドの THROW 50001〜50005）は HTTP のステータスに変換する。
-  - `hrr/` と `persistent/` は、そのライブラリでテーブルに直接書き込む。接続ユーザーは `wp_like_writer`（`app_writer_role`。`app_web_role` の権限に、sessions 以外のテーブルの INSERT / UPDATE / DELETE を足したもの）。
-    ストアドが DB の中でしていた入力チェックと権限の判定は `core` の `WpLike.Rules` にまとめ（エラーメッセージもストアドと同じ）、重複・存在・「最後の admin」のように DB を読む判定は各バックエンドがそのライブラリで書く。1 回の操作を 1 つのトランザクションで行う。
-    ストアドとの違いが出ないことは `test/rules.sh`（下記）で確かめている。
-- **パスワード照合とセッションはどのバックエンドもストアド**（`user_get_auth` / `session_*`）。`users.password_hash` 列と `sessions` テーブルは直接読めない（DENY）。
-  `sessions` はどのロールも直接書き込めないので、直接書き込むバックエンドも、ユーザーを無効にしたときやパスワードを再設定したときのセッションの削除は `session_delete_user` で行う（ユーザーの削除では外部キーの ON DELETE CASCADE で消える）。
-- それ以外の読み取りは、`mssql-simple/` はストアド、ほかはそのライブラリらしい書き方でテーブルを SELECT する。条件・並び順・総件数はストアドと同じ（公開中の判定は DB の時刻 `SYSUTCDATETIME()` で行う）。
-- 接続ユーザーの既定スキーマが `app` なので、テーブル名・ストアド名に `app.` は付けない。
-- 1 回の操作（API の 1 リクエストの DB アクセス）は 1 つのトランザクション（`mssql-simple/` はストアド単位）。
+- **Writes** are done in one of two ways.
+  - `mssql-simple/` and `hdbc/` use stored procedures (`../sql/05_create_procedures.sql`). The connecting user (`wp_like_web`) cannot write to tables (`app_web_role` has only SELECT and EXECUTE). Business errors (THROW 50001–50005 from the stored procedures) are converted to HTTP statuses.
+  - `hrr/` and `persistent/` write tables directly with their library. The connecting user is `wp_like_writer` (`app_writer_role`: the permissions of `app_web_role` plus INSERT / UPDATE / DELETE on tables other than sessions).
+    The input validation and permission checks that the stored procedures performed inside the DB are consolidated in `WpLike.Rules` in `core` (with the same error messages as the stored procedures), while checks that read the DB, such as duplicates, existence, and "the last active admin", are written by each backend with its library. Each operation runs in a single transaction.
+    That there is no difference from the stored procedures is verified with `test/rules.sh` (below).
+- **Password verification and sessions use stored procedures in every backend** (`user_get_auth` / `session_*`). The `users.password_hash` column and the `sessions` table cannot be read directly (DENY).
+  Since no role can write `sessions` directly, backends that write tables directly also delete sessions via `session_delete_user` when a user is deactivated or a password is reset (when a user is deleted, sessions are removed by the foreign key's ON DELETE CASCADE).
+- Other reads: `mssql-simple/` uses stored procedures; the others SELECT from tables in the style idiomatic to their library. Conditions, ordering, and total counts are the same as the stored procedures (whether a post is published is determined by the DB time `SYSUTCDATETIME()`).
+- The connecting users' default schema is `app`, so table and stored procedure names are not prefixed with `app.`.
+- One operation (the DB access of one API request) is one transaction (per stored procedure for `mssql-simple/`).
 
-## ビルドと起動
+## Build and run
 
-GHC 9.4 以降と cabal が必要（GHC 9.4.7 で動作確認）。バックエンドごとに別の cabal プロジェクトになっている
-（persistent-mssql が resource-pool < 0.5 で、mssql-simple 版の resource-pool 0.5 と同じプロジェクトにできないため）。
+Requires GHC 9.4 or later and cabal (tested with GHC 9.4.7). Each backend is a separate cabal project
+(because persistent-mssql requires resource-pool < 0.5 and cannot share a project with the mssql-simple version's resource-pool 0.5).
 
 ```bash
 cd server
-WP_LIKE_DB_PASSWORD='...' ./run.sh mssql-simple   # または hdbc / hrr / persistent
+WP_LIKE_DB_PASSWORD='...' ./run.sh mssql-simple   # or hdbc / hrr / persistent
 ```
 
-`hrr` と `persistent` は直接書き込み用のログインで接続する（`run.sh` は `WP_LIKE_DB_USER` の既定を `wp_like_writer` にする）。
-`WP_LIKE_DB_PASSWORD` にはそのパスワード（`../sql` の `WRITER_PASSWORD`）を渡す。
+`hrr` and `persistent` connect with the direct-write login (`run.sh` defaults `WP_LIKE_DB_USER` to `wp_like_writer`).
+Pass its password (`WRITER_PASSWORD` from `../sql`) in `WP_LIKE_DB_PASSWORD`.
 
-`run.sh` はそのバックエンドのディレクトリで `cabal run wp-like-server-<バックエンド>` を実行する
-（初回はビルドする）。開発用に、`WP_LIKE_DB_TRUST_SERVER_CERTIFICATE` / `WP_LIKE_COOKIE_SECURE` を
-指定しなければ `true` / `false` にする。直接ビルド・起動するなら:
+`run.sh` runs `cabal run wp-like-server-<backend>` in that backend's directory
+(building on the first run). For development, if `WP_LIKE_DB_TRUST_SERVER_CERTIFICATE` / `WP_LIKE_COOKIE_SECURE` are
+not specified, it sets them to `true` / `false`. To build and run directly:
 
 ```bash
 cd server/hdbc
@@ -48,210 +48,210 @@ WP_LIKE_DB_PASSWORD='...' WP_LIKE_DB_TRUST_SERVER_CERTIFICATE=true WP_LIKE_COOKI
   cabal run wp-like-server-hdbc
 ```
 
-`GET /api/health` の `backend` で、動いているバックエンドがわかる。
+The `backend` field of `GET /api/health` tells you which backend is running.
 
-### 設定（環境変数）
+### Configuration (environment variables)
 
-| 変数 | 既定値 | 内容 |
+| Variable | Default | Description |
 |---|---|---|
-| `WP_LIKE_PORT` | `3000` | HTTP のポート |
+| `WP_LIKE_PORT` | `3000` | HTTP port |
 | `WP_LIKE_DB_HOST` / `WP_LIKE_DB_PORT` | `localhost` / `1433` | SQL Server |
-| `WP_LIKE_DB_NAME` | `wp_like` | データベース名 |
-| `WP_LIKE_DB_USER` | `wp_like_web` | 接続ユーザー（`../sql` の `APP_LOGIN`。`hrr` / `persistent` は `WRITER_LOGIN`） |
-| `WP_LIKE_DB_PASSWORD` | （必須） | 接続ユーザーのパスワード（`../sql` の `APP_PASSWORD` / `WRITER_PASSWORD`） |
-| `WP_LIKE_DB_TRUST_SERVER_CERTIFICATE` | `false` | サーバー証明書を検証しない。自己署名証明書の開発用サーバー（Docker など）だけ `true` |
-| `WP_LIKE_DB_POOL_SIZE` | `10` | 接続プールの最大数 |
-| `WP_LIKE_STATIC_DIR` | `../client`（なければ `../../client`） | クライアントの配置場所。なければ静的ファイルは配信しない |
-| `WP_LIKE_COOKIE_SECURE` | `true` | セッションクッキーに Secure を付ける。HTTPS で配信しない開発環境だけ `false` |
-| `WP_LIKE_SESSION_TTL_MINUTES` | `20160` | セッションの有効期間（分。既定は 14 日） |
+| `WP_LIKE_DB_NAME` | `wp_like` | Database name |
+| `WP_LIKE_DB_USER` | `wp_like_web` | Connecting user (`APP_LOGIN` in `../sql`; `WRITER_LOGIN` for `hrr` / `persistent`) |
+| `WP_LIKE_DB_PASSWORD` | (required) | Connecting user's password (`APP_PASSWORD` / `WRITER_PASSWORD` in `../sql`) |
+| `WP_LIKE_DB_TRUST_SERVER_CERTIFICATE` | `false` | Do not verify the server certificate. Set `true` only for development servers with self-signed certificates (Docker, etc.) |
+| `WP_LIKE_DB_POOL_SIZE` | `10` | Maximum connection pool size |
+| `WP_LIKE_STATIC_DIR` | `../client` (or `../../client` if absent) | Location of the client. If not found, static files are not served |
+| `WP_LIKE_COOKIE_SECURE` | `true` | Add Secure to the session cookie. Set `false` only in development environments not served over HTTPS |
+| `WP_LIKE_SESSION_TTL_MINUTES` | `20160` | Session lifetime (minutes; default is 14 days) |
 
-## 構成
+## Layout
 
 ```
 server/
-  core/          共通（パッケージ wp-like-core）: API、認証、設定、モデル、Repo（DB アクセスの関数の組）
-  mssql-simple/  バックエンド（wp-like-mssql-simple）
-  hdbc/          バックエンド（wp-like-hdbc）
-  hrr/           バックエンド（wp-like-hrr。hdbc/ の接続プールとセッションのストアド呼び出しを使う）
-  persistent/    バックエンド（wp-like-persistent）
-  run.sh         バックエンドを選んで起動する
-  test/          スモークテスト、全バックエンドのテスト
+  core/          shared (package wp-like-core): API, auth, config, models, Repo (set of DB access functions)
+  mssql-simple/  backend (wp-like-mssql-simple)
+  hdbc/          backend (wp-like-hdbc)
+  hrr/           backend (wp-like-hrr; uses hdbc/'s connection pool and session stored procedure calls)
+  persistent/    backend (wp-like-persistent)
+  run.sh         chooses a backend and starts it
+  test/          smoke tests, all-backend tests
 ```
 
-各バックエンドは `newRepo :: Config -> IO Repo` を用意し、`app/Main.hs` で `runServer newRepo` するだけ。
-`Repo`（`core/src/WpLike/Repo.hs`）は DB アクセスの関数のレコードで、API（`WpLike.Api`）はこれだけを使う。
+Each backend provides `newRepo :: Config -> IO Repo`, and `app/Main.hs` just does `runServer newRepo`.
+`Repo` (`core/src/WpLike/Repo.hs`) is a record of DB access functions, and the API (`WpLike.Api`) uses only this.
 
 ### core
 
-| モジュール | 内容 |
+| Module | Description |
 |---|---|
-| `WpLike.Config` | 環境変数から設定を読む |
-| `WpLike.Model` | API の JSON（ユーザー、記事、カテゴリ、リクエスト）。DB には依存しない |
-| `WpLike.Repo` | DB アクセスの関数の組（`Repo`）。バックエンドの名前と、例外を API のエラーに変換する関数（`classifyError`）も持つ |
-| `WpLike.Auth` | パスワード（bcrypt）とセッショントークン |
-| `WpLike.Rules` | 直接書き込むバックエンド用の業務ルール（入力チェック、公開日時の決め方、記事の編集権限など）。DB に依存しない純粋な関数で、エラーはストアドと同じ |
-| `WpLike.Error` | API のエラーと、ストアドのエラー番号から HTTP ステータスへの変換 |
-| `WpLike.Api` | ルーティング、認証、ミドルウェア |
-| `WpLike.Server` | 設定を読み、`Repo` を作ってサーバーを起動する |
+| `WpLike.Config` | Reads configuration from environment variables |
+| `WpLike.Model` | API JSON (users, posts, categories, requests). Independent of the DB |
+| `WpLike.Repo` | Set of DB access functions (`Repo`). Also holds the backend name and a function that converts exceptions to API errors (`classifyError`) |
+| `WpLike.Auth` | Passwords (bcrypt) and session tokens |
+| `WpLike.Rules` | Business rules for backends that write tables directly (input validation, determining the publish date/time, post edit permissions, etc.). Pure functions independent of the DB, with the same errors as the stored procedures |
+| `WpLike.Error` | API errors, and conversion from stored procedure error numbers to HTTP statuses |
+| `WpLike.Api` | Routing, authentication, middleware |
+| `WpLike.Server` | Reads configuration, creates the `Repo`, and starts the server |
 
-### バックエンド
+### Backends
 
-| モジュール | 内容 |
+| Module | Description |
 |---|---|
-| `WpLike.Backend.MssqlSimple` | ストアドの呼び出し（1 ストアド 1 関数） |
-| `WpLike.Backend.MssqlSimple.Db` | 接続プール（resource-pool）とストアドの呼び出し |
-| `WpLike.Backend.MssqlSimple.Rows` | ストアドの結果の行（`FromRow`）。varchar の列は mssql-simple では `ByteString` でしか受け取れないので `Text` に直す |
-| `WpLike.Backend.HDBC` | 読み取りの SQL（条件は文字列と値のリストで組み立てる）とストアドの呼び出し。読み取りは `Reads` として差し替えられる |
-| `WpLike.Backend.HDBC.Db` | 接続プールとトランザクション（HDBC-mssql は暗黙のトランザクション。成功で commit、例外で rollback） |
-| `WpLike.Backend.HDBC.Convert` | `[SqlValue]` の行とモデルの変換 |
-| `WpLike.Backend.HRR` | `Repo` の組み立て（読み取りは `Read`、書き込みは `Write`。セッションは `hdbc/` のストアド呼び出し） |
-| `WpLike.Backend.HRR.Read` | 読み取りの `Relation`（`Reads` を HRR で書いたもの） |
-| `WpLike.Backend.HRR.Write` | 書き込みの `Insert` / `Update` / `Delete` と、判定に使う `Relation` |
-| `WpLike.Backend.HRR.Params` | プレースホルダーに渡すレコード（`makeRelationalRecord`） |
-| `WpLike.Backend.HRR.Table.*` | テーブル定義（`defineTableDefault`。列名が重なるので 1 テーブル 1 モジュール）。`UserAccounts` は password_hash を含む書き込み専用の users |
-| `WpLike.Backend.Persistent` | エンティティでの読み書きと、セッションのストアドの呼び出し |
-| `WpLike.Backend.Persistent.Schema` | エンティティ（既存のテーブルに合わせる。マイグレーションは使わない）。`Role` / `PostStatus` の `PersistField`。users は読み取り用の `DbUser`（password_hash なし）と書き込み専用の `DbUserAccount` の 2 つ |
+| `WpLike.Backend.MssqlSimple` | Stored procedure calls (one function per stored procedure) |
+| `WpLike.Backend.MssqlSimple.Db` | Connection pool (resource-pool) and stored procedure invocation |
+| `WpLike.Backend.MssqlSimple.Rows` | Stored procedure result rows (`FromRow`). mssql-simple can receive varchar columns only as `ByteString`, so they are converted to `Text` |
+| `WpLike.Backend.HDBC` | Read SQL (conditions built from strings and lists of values) and stored procedure calls. Reads can be swapped out as `Reads` |
+| `WpLike.Backend.HDBC.Db` | Connection pool and transactions (HDBC-mssql uses implicit transactions; commit on success, rollback on exception) |
+| `WpLike.Backend.HDBC.Convert` | Conversion between `[SqlValue]` rows and models |
+| `WpLike.Backend.HRR` | Assembles the `Repo` (reads from `Read`, writes from `Write`; sessions via `hdbc/`'s stored procedure calls) |
+| `WpLike.Backend.HRR.Read` | Read `Relation`s (`Reads` written in HRR) |
+| `WpLike.Backend.HRR.Write` | Write `Insert` / `Update` / `Delete`, and the `Relation`s used for checks |
+| `WpLike.Backend.HRR.Params` | Records passed to placeholders (`makeRelationalRecord`) |
+| `WpLike.Backend.HRR.Table.*` | Table definitions (`defineTableDefault`; one module per table because column names overlap). `UserAccounts` is a write-only users table including password_hash |
+| `WpLike.Backend.Persistent` | Reads and writes with entities, and session stored procedure calls |
+| `WpLike.Backend.Persistent.Schema` | Entities (matched to existing tables; migrations are not used). `PersistField` for `Role` / `PostStatus`. users has two entities: `DbUser` for reads (without password_hash) and the write-only `DbUserAccount` |
 
-### ライブラリごとの注意
+### Library-specific notes
 
-- **mssql-simple**: varchar の列は `ByteString` でしか受け取れない（`Text` は nvarchar だけ）。
-- **HDBC-mssql**: 暗黙のトランザクション（`commit` するまで確定しない）。`?` は `sp_executesql` のパラメーターになる。
-  datetime2 は `SqlLocalTime`（タイムゾーンなし。DB には UTC で入れている）。エラー番号は `SqlError` の `seNativeError`。
-- **HRR**: 文字列の `value` は `'...'`（`N` なし）のリテラルになり、nvarchar の列と日本語で比べられない。
-  利用者の入力した文字列はプレースホルダーで渡す（数値や ASCII の定数はリテラルでよい）。
-  プレースホルダーは使った回数だけ値が要る（同じ値を 2 か所で使うなら 2 つ渡す）。
-  `SYSUTCDATETIME()` は `unsafeProjectSql`、OFFSET / FETCH は `relationalQuery'` の後置句で書く。
-  テーブル定義は列を手で書く（`defineTableFromDB` はコンパイル時に DB が要る）。
-  `Bool` の定数は `(0=0)` になり bit の列と比べられないので、`unsafeProjectSql "1"` を使う。
-  `update` / `delete` は対象テーブルに別名を付けた SQL（`UPDATE app.users T0 SET ...`、`DELETE FROM app.users T0 WHERE ...`）を作り、
-  SQL Server はこれを受け付けない（設定でも外せない）。`Write` の `tsqlUpdate` / `tsqlDelete` で、別名を FROM 句で宣言する
-  T-SQL の形（`UPDATE T0 SET ... FROM app.users T0 WHERE ...`、`DELETE T0 FROM app.users T0 WHERE ...`）に直している。
-  INSERT は生成された id を返さず、`?` 付きの文は `sp_executesql` で実行されるので `SCOPE_IDENTITY()` も使えない。作った行は一意の列（ログイン名、スラッグ）で読み直す。
-  プレースホルダーのレコードは SQL に現れる順に値を並べる（フィールドの順と SQL の順を合わせる）。
-- **persistent**: 既存のテーブルの `IDENTITY` の int の主キーは `Id Int sql=..._id`（キーは `DbUserKey` など。`toSqlKey` は使えない）。
-  LIKE は `BackendSpecificFilter " LIKE "`（前後の空白が要る）。
-  条件のない `count`（`SELECT COUNT(*)`）は、列の DENY があるテーブル（users）では拒否されるので、常に真の条件を付ける。
-  結合や集計はクエリで書けないので、キーの一覧でまとめて読む（`getMany`, `<-.`）か `rawSql`。
-  `insert` で `IDENTITY` の id を受け取るには `Id` の行に `default=IDENTITY` が要る（`OUTPUT INSERTED` で返る）。
-- **直接書き込みの「最後の admin」**: admin を降格・無効化・削除するときは、先にアクティブな admin の行を値を変えずに更新して（`SET role = role`）
-  排他ロックを取ってから数える。行の版を読むだけ（READ_COMMITTED_SNAPSHOT）では、2 人を同時に降格したときに admin がいなくなりうる。
-  HRR も persistent もロックのヒント（UPDLOCK）を書けないための方法で、ストアドの UPDLOCK / HOLDLOCK とも互いに待ち合う。
+- **mssql-simple**: varchar columns can be received only as `ByteString` (`Text` is for nvarchar only).
+- **HDBC-mssql**: Implicit transactions (nothing is committed until `commit`). `?` becomes a parameter of `sp_executesql`.
+  datetime2 is `SqlLocalTime` (no time zone; stored in the DB as UTC). The error number is `seNativeError` of `SqlError`.
+- **HRR**: A string `value` becomes a `'...'` literal (without `N`), so it cannot be compared with Japanese text in nvarchar columns.
+  Pass user-entered strings via placeholders (numeric and ASCII constants can be literals).
+  A placeholder needs a value for each use (if the same value is used in two places, pass it twice).
+  `SYSUTCDATETIME()` is written with `unsafeProjectSql`, and OFFSET / FETCH with the suffix clause of `relationalQuery'`.
+  Table definitions list columns by hand (`defineTableFromDB` needs the DB at compile time).
+  `Bool` constants become `(0=0)` and cannot be compared with bit columns, so use `unsafeProjectSql "1"`.
+  `update` / `delete` generate SQL that aliases the target table (`UPDATE app.users T0 SET ...`, `DELETE FROM app.users T0 WHERE ...`),
+  which SQL Server does not accept (and no setting allows it). `tsqlUpdate` / `tsqlDelete` in `Write` rewrite it into the T-SQL form
+  that declares the alias in the FROM clause (`UPDATE T0 SET ... FROM app.users T0 WHERE ...`, `DELETE T0 FROM app.users T0 WHERE ...`).
+  INSERT does not return the generated id, and statements with `?` run through `sp_executesql`, so `SCOPE_IDENTITY()` cannot be used either. Created rows are re-read by a unique column (login name, slug).
+  Placeholder records list values in the order they appear in the SQL (match the field order to the SQL order).
+- **persistent**: For an existing table's `IDENTITY` int primary key, use `Id Int sql=..._id` (keys are `DbUserKey`, etc.; `toSqlKey` cannot be used).
+  LIKE is `BackendSpecificFilter " LIKE "` (the surrounding spaces are required).
+  An unconditional `count` (`SELECT COUNT(*)`) is denied on tables with a column DENY (users), so always add an always-true condition.
+  Joins and aggregates cannot be written as queries, so read in bulk by a list of keys (`getMany`, `<-.`) or use `rawSql`.
+  To receive the `IDENTITY` id from `insert`, the `Id` line needs `default=IDENTITY` (returned via `OUTPUT INSERTED`).
+- **"The last active admin" with direct writes**: When demoting, deactivating, or deleting an admin, first update the active admin rows without changing values (`SET role = role`)
+  to take exclusive locks, then count. Merely reading row versions (READ_COMMITTED_SNAPSHOT) could leave no admin if two are demoted at the same time.
+  This is the workaround because neither HRR nor persistent can express lock hints (UPDLOCK), and it also mutually waits with the stored procedures' UPDLOCK / HOLDLOCK.
 
 ## API
 
-リクエストとレスポンスの本文は JSON。キーは snake_case。
+Request and response bodies are JSON. Keys are snake_case.
 
-### 公開側
+### Public
 
-| メソッド | パス | 内容 |
+| Method | Path | Description |
 |---|---|---|
-| GET | `/api/posts?category=&page=&per_page=` | 公開中の記事の一覧（公開日時の新しい順。`per_page` 既定 10） |
-| GET | `/api/posts/:slug` | 公開中の記事 |
-| GET | `/api/categories` | カテゴリ一覧（`post_count`, `published_post_count` 付き） |
-| GET | `/api/health` | DB に接続できれば `{"status":"ok","backend":"<バックエンド>"}` |
+| GET | `/api/posts?category=&page=&per_page=` | List of published posts (newest publish date first; `per_page` defaults to 10) |
+| GET | `/api/posts/:slug` | Published post |
+| GET | `/api/categories` | List of categories (with `post_count`, `published_post_count`) |
+| GET | `/api/health` | `{"status":"ok","backend":"<backend>"}` if the DB is reachable |
 
-### 認証
+### Authentication
 
-| メソッド | パス | 内容 |
+| Method | Path | Description |
 |---|---|---|
-| POST | `/api/auth/login` | `{"login","password"}`。`login` はログイン名またはメールアドレス。成功するとセッションクッキーを設定し、ユーザーを返す |
-| POST | `/api/auth/logout` | ログアウト |
-| GET | `/api/auth/me` | ログイン中のユーザー |
-| PUT | `/api/auth/password` | `{"current_password","new_password"}`。ほかの端末のセッションは無効になる |
+| POST | `/api/auth/login` | `{"login","password"}`. `login` is a login name or email address. On success, sets the session cookie and returns the user |
+| POST | `/api/auth/logout` | Log out |
+| GET | `/api/auth/me` | Logged-in user |
+| PUT | `/api/auth/password` | `{"current_password","new_password"}`. Sessions on other devices are invalidated |
 
-### 管理画面（ログインが必要）
+### Admin (login required)
 
-| メソッド | パス | 権限 | 内容 |
+| Method | Path | Permission | Description |
 |---|---|---|---|
-| GET | `/api/admin/posts?status=&author_id=&category_id=&search=&page=&per_page=` | 全員 | 記事の一覧（状態を問わない。更新日時の新しい順） |
-| GET | `/api/admin/posts/:id` | 全員 | 記事 |
-| POST | `/api/admin/posts` | 全員 | 記事の作成（著者は自分） |
-| PUT | `/api/admin/posts/:id` | 著者 / editor / admin | 記事の更新 |
-| DELETE | `/api/admin/posts/:id` | 著者 / editor / admin | 記事の削除 |
-| GET | `/api/admin/categories` | 全員 | カテゴリ一覧 |
-| POST / PUT / DELETE | `/api/admin/categories[/:id]` | editor / admin | カテゴリの作成・更新・削除 |
-| GET | `/api/admin/users?page=&per_page=` | admin | ユーザー一覧 |
-| GET | `/api/admin/users/:id` | admin | ユーザー |
-| POST | `/api/admin/users` | admin | ユーザーの作成（`role` の既定は author） |
-| PUT | `/api/admin/users/:id` | admin | ユーザーの更新（`email`, `display_name`, `role`, `is_active`） |
-| PUT | `/api/admin/users/:id/password` | admin | パスワードの再設定 |
-| DELETE | `/api/admin/users/:id?reassign_to=` | admin | ユーザーの削除（記事があれば引き継ぎ先が必要） |
+| GET | `/api/admin/posts?status=&author_id=&category_id=&search=&page=&per_page=` | Everyone | List of posts (any status; most recently updated first) |
+| GET | `/api/admin/posts/:id` | Everyone | Post |
+| POST | `/api/admin/posts` | Everyone | Create a post (author is yourself) |
+| PUT | `/api/admin/posts/:id` | Author / editor / admin | Update a post |
+| DELETE | `/api/admin/posts/:id` | Author / editor / admin | Delete a post |
+| GET | `/api/admin/categories` | Everyone | List of categories |
+| POST / PUT / DELETE | `/api/admin/categories[/:id]` | editor / admin | Create / update / delete a category |
+| GET | `/api/admin/users?page=&per_page=` | admin | List of users |
+| GET | `/api/admin/users/:id` | admin | User |
+| POST | `/api/admin/users` | admin | Create a user (`role` defaults to author) |
+| PUT | `/api/admin/users/:id` | admin | Update a user (`email`, `display_name`, `role`, `is_active`) |
+| PUT | `/api/admin/users/:id/password` | admin | Reset password |
+| DELETE | `/api/admin/users/:id?reassign_to=` | admin | Delete a user (a reassignment target is required if the user has posts) |
 
-記事の本文 (`POST` / `PUT /api/admin/posts`):
+Post body (`POST` / `PUT /api/admin/posts`):
 
 ```json
 {
-  "title": "タイトル",
+  "title": "Title",
   "slug": "my-post",
-  "excerpt": "抜粋（省略可）",
-  "content": "<p>本文（省略可）</p>",
-  "status": "draft | published | private（省略時 draft）",
-  "published_at": "2026-12-06T09:00:00Z（省略可。未来なら予約投稿）",
+  "excerpt": "Excerpt (optional)",
+  "content": "<p>Body (optional)</p>",
+  "status": "draft | published | private (default draft)",
+  "published_at": "2026-12-06T09:00:00Z (optional; a future time makes it a scheduled post)",
   "category_ids": [1, 2]
 }
 ```
 
-`category_ids` を省略すると、作成時は「未分類」、更新時は変更しない。`[]` なら「未分類」に戻す。
+If `category_ids` is omitted, a new post gets "未分類" (Uncategorized) and an update leaves categories unchanged. `[]` resets it to "Uncategorized".
 
-一覧の応答:
+List response:
 
 ```json
 { "items": [ ... ], "total": 42, "page": 1, "per_page": 10 }
 ```
 
-### エラー
+### Errors
 
 ```json
 { "error": "conflict", "message": "slug already exists." }
 ```
 
-| HTTP | `error` | 主な原因 |
+| HTTP | `error` | Main causes |
 |---|---|---|
-| 400 | `bad_request` | 入力値が不正（ストアドの 50001、JSON の形式、パラメータ） |
-| 401 | `unauthorized` | 未ログイン、ログイン失敗 |
-| 403 | `forbidden` | 権限がない（ストアドの 50004）、別オリジンからの書き込み |
-| 404 | `not_found` | 対象がない（ストアドの 50003） |
-| 409 | `conflict` | 重複（50002、ユニーク制約違反 2627 / 2601）、状態の競合（50005） |
-| 500 | `internal_error` | 想定外のエラー（詳細は標準エラーに出力） |
+| 400 | `bad_request` | Invalid input (stored procedure 50001, JSON format, parameters) |
+| 401 | `unauthorized` | Not logged in, login failure |
+| 403 | `forbidden` | No permission (stored procedure 50004), write from a different origin |
+| 404 | `not_found` | Target not found (stored procedure 50003) |
+| 409 | `conflict` | Duplicate (50002, unique constraint violations 2627 / 2601), state conflict (50005) |
+| 500 | `internal_error` | Unexpected error (details are written to standard error) |
 
-## セキュリティ
+## Security
 
-- パスワードは bcrypt（cost 12）。新しいパスワードは 8 文字以上。
-- 存在しないユーザーでのログインにも同じだけ時間をかけ、ユーザーの有無を推測されにくくしている。
-- セッショントークンは 32 バイトの乱数。DB にはその SHA-256 だけを保存する。
-- クッキーは `HttpOnly`、`SameSite=Lax`、（既定で）`Secure`。
-- 状態を変えるリクエストは、`Origin` ヘッダーがあれば `Host` と一致することを要求する（CSRF 対策）。
-- 記事の編集権限は書き込み側（ストアド、または直接書き込むバックエンドの `WpLike.Rules.canEditPost`）でも検査している。
+- Passwords use bcrypt (cost 12). New passwords must be at least 8 characters.
+- Logins for nonexistent users take the same amount of time, making it harder to guess whether a user exists.
+- Session tokens are 32 random bytes. Only their SHA-256 is stored in the DB.
+- Cookies are `HttpOnly`, `SameSite=Lax`, and (by default) `Secure`.
+- State-changing requests require the `Origin` header, if present, to match `Host` (CSRF protection).
+- Post edit permissions are also checked on the write side (stored procedures, or `WpLike.Rules.canEditPost` in backends that write tables directly).
 
-## テスト
+## Tests
 
-### スモークテスト
+### Smoke tests
 
-起動中のサーバーに、API の一通りのシナリオを curl で流す。`../sql/setup.sh` で作り直した直後の DB に対して実行する（データを追加・変更する）。
+Runs a full set of API scenarios with curl against a running server. Run against a DB freshly recreated with `../sql/setup.sh` (it adds and modifies data).
 
 ```bash
 BASE_URL=http://localhost:3000 test/smoke.sh
 ```
 
-### 全バックエンド
+### All backends
 
-バックエンドごとに、ビルド → DB の作り直し（`../sql/setup.sh`）→ 起動 → スモークテスト → E2E テスト（`../client/tests/e2e.test.mjs`。Playwright が要る）を順に行う。
-続けて業務ルールのテスト（`test/rules.sh`）を流し、出力を `test/rules.expected` と比べる。
-`../sql/setup.sh` と同じ環境変数（`SQLCMDPASSWORD`、`APP_PASSWORD`、`WRITER_PASSWORD`、必要なら `SQLCMD_CONTAINER` など）を渡す。
+For each backend, runs in order: build → recreate the DB (`../sql/setup.sh`) → start → smoke tests → E2E tests (`../client/tests/e2e.test.mjs`; requires Playwright).
+Then runs the business-rule tests (`test/rules.sh`) and compares the output with `test/rules.expected`.
+Pass the same environment variables as `../sql/setup.sh` (`SQLCMDPASSWORD`, `APP_PASSWORD`, `WRITER_PASSWORD`, and `SQLCMD_CONTAINER` etc. if needed).
 
 ```bash
-SQLCMD_CONTAINER=mssql SQLCMDPASSWORD='...' APP_PASSWORD='...' WRITER_PASSWORD='...' test/all-backends.sh          # すべて
-SQLCMD_CONTAINER=mssql SQLCMDPASSWORD='...' APP_PASSWORD='...' WRITER_PASSWORD='...' test/all-backends.sh hrr      # 指定したものだけ
+SQLCMD_CONTAINER=mssql SQLCMDPASSWORD='...' APP_PASSWORD='...' WRITER_PASSWORD='...' test/all-backends.sh          # all
+SQLCMD_CONTAINER=mssql SQLCMDPASSWORD='...' APP_PASSWORD='...' WRITER_PASSWORD='...' test/all-backends.sh hrr      # only the specified ones
 ```
 
-`E2E=0` で E2E を省く。ログは `LOG_DIR`（既定は一時ディレクトリ）に残る。
+`E2E=0` skips E2E. Logs are kept in `LOG_DIR` (default is a temporary directory).
 
-### 業務ルール
+### Business rules
 
-`test/rules.sh` は、ストアドが持っていた業務ルール（重複、最後の admin、記事のあるユーザーの削除と引き継ぎ、
-既定カテゴリの保護、記事の編集権限、公開日時の決め方、無効化・パスワード再設定でのセッションの削除など）を API で試し、
-結果（ステータス、エラー、選んだ項目）を 1 行ずつ出力する。`test/rules.expected` はストアドで書き込む `mssql-simple` の出力で、
-直接書き込む `hrr` / `persistent` がこれと一致することで、ストアドと同じ動きになっていることを確かめる。
+`test/rules.sh` exercises, via the API, the business rules the stored procedures used to own (duplicates, the last active admin, deleting a user with posts and reassigning them,
+protecting the default category, post edit permissions, determining the publish date/time, deleting sessions on deactivation or password reset, etc.),
+and prints the results (status, error, selected fields) one per line. `test/rules.expected` is the output of `mssql-simple`, which writes via stored procedures;
+the directly-writing `hrr` / `persistent` matching it confirms that they behave the same as the stored procedures.
 
 ```bash
 BASE_URL=http://localhost:3000 test/rules.sh | diff test/rules.expected -

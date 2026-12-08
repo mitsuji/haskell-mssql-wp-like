@@ -1,8 +1,8 @@
--- | パスワードとセッショントークン
+-- | Passwords and session tokens
 --
--- * パスワードは bcrypt (cost 12, @$2b$@)。初期データの admin も同じ形式。
--- * セッショントークンは 32 バイトの乱数を base64url にしたもの（クッキーの値）。
---   DB にはその SHA-256 だけを保存する（sessions.session_id）。
+-- * Passwords use bcrypt (cost 12, @$2b$@). The seed admin uses the same format.
+-- * A session token is 32 random bytes encoded as base64url (the cookie value).
+--   Only its SHA-256 is stored in the DB (sessions.session_id).
 module WpLike.Auth
   ( hashPassword
   , verifyPassword
@@ -22,7 +22,7 @@ import Data.ByteString qualified as B
 import Data.Text (Text)
 import Data.Text.Encoding (decodeLatin1, encodeUtf8)
 
--- | 新しく設定するパスワードの最小の長さ
+-- | Minimum length of a newly set password
 minPasswordLength :: Int
 minPasswordLength = 8
 
@@ -32,21 +32,21 @@ hashPassword password = decodeLatin1 <$> (BCrypt.hashPassword 12 (encodeUtf8 pas
 verifyPassword :: Text -> Text -> Bool
 verifyPassword password hash = BCrypt.validatePassword (encodeUtf8 password) (encodeUtf8 hash)
 
--- | 存在しないユーザーでログインされたときに、存在するときと同じだけ時間をかける
--- （応答時間からユーザーの有無を推測されないようにする）
+-- | When a login is attempted for a nonexistent user, take as long as for an existing one
+-- (so that the existence of a user cannot be inferred from the response time)
 verifyDummyPassword :: Text -> Bool
 verifyDummyPassword password =
   BCrypt.validatePassword
     (encodeUtf8 password)
     ("$2b$12$eGuBe5cgNgmrOlTcB3xUc.d4j9cLq.5BKh5/FMb58cYxyBO8qu4dm" :: ByteString)
 
--- | 新しいセッション: (クッキーに入れるトークン, DB に保存する session_id)
+-- | A new session: (token to put in the cookie, session_id to store in the DB)
 newSessionToken :: IO (Text, ByteString)
 newSessionToken = do
   raw <- getRandomBytes 32 :: IO ByteString
   pure (decodeLatin1 (convertToBase Base64URLUnpadded raw), sha256 raw)
 
--- | クッキーのトークンから session_id を求める（形式が不正なら 'Nothing'）
+-- | Compute the session_id from the cookie token ('Nothing' if the format is invalid)
 sessionIdFromToken :: Text -> Maybe ByteString
 sessionIdFromToken token =
   case convertFromBase Base64URLUnpadded (encodeUtf8 token) :: Either String ByteString of

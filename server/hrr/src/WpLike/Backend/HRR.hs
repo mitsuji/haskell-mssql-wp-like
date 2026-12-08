@@ -1,10 +1,10 @@
--- | HRR（relational-query）のバックエンド
+-- | HRR (relational-query) backend
 --
--- * 読み取り: "WpLike.Backend.HRR.Read"（型付きのリレーション）
--- * 書き込み: "WpLike.Backend.HRR.Write"（型付きの INSERT / UPDATE / DELETE）
--- * セッションとパスワードの照合は、"WpLike.Backend.HDBC" のストアドの呼び出しをそのまま使う。
--- * 接続プールとトランザクションは "WpLike.Backend.HDBC.Db"（1 回の操作を 1 つのトランザクションで）。
--- * 接続ユーザーは、テーブルへ直接書き込める app_writer_role のメンバー（既定 wp_like_writer）。
+-- * Reads: "WpLike.Backend.HRR.Read" (typed relations)
+-- * Writes: "WpLike.Backend.HRR.Write" (typed INSERT / UPDATE / DELETE)
+-- * Sessions and password verification reuse the stored procedure calls in "WpLike.Backend.HDBC" as is.
+-- * Connection pool and transactions come from "WpLike.Backend.HDBC.Db" (one operation per transaction).
+-- * The connecting user is a member of app_writer_role, which can write tables directly (default wp_like_writer).
 module WpLike.Backend.HRR (newRepo) where
 
 import WpLike.Backend.HDBC (repoWith)

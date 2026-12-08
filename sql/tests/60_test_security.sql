@@ -1,15 +1,15 @@
 /*
  * 60_test_security.sql
- *   権限の単体テスト（テストクラス test_security）
+ *   Unit tests for permissions (test class test_security)
  *
- *   - app_reader は読み取りと実行だけ（テーブルへの追加・更新・削除はできない）
- *   - app_web_role は password_hash 列と sessions テーブルを直接読めず、
- *     テーブルへの追加・更新・削除の権限も持たない
- *   - app_writer_role は app_web_role のメンバーで、sessions 以外のテーブルの
- *     追加・更新・削除だけを持つ
+ *   - app_reader can only read and execute (no insert/update/delete on tables)
+ *   - app_web_role cannot read the password_hash column or the sessions table directly,
+ *     and has no insert/update/delete permissions on tables
+ *   - app_writer_role is a member of app_web_role and additionally has only
+ *     insert/update/delete on tables other than sessions
  *
- *   ここでは FakeTable を使わない（偽テーブルには元のテーブルの権限が付かないため）。
- *   書き込みは WHERE 1 = 0 で試すのでデータは変わらない。
+ *   FakeTable is not used here (fake tables do not carry the original tables' permissions).
+ *   Writes are attempted with WHERE 1 = 0, so no data changes.
  */
 :on error exit
 SET NOCOUNT ON;
@@ -59,7 +59,7 @@ BEGIN
             INSERT INTO @results VALUES (@table, @action, NULL);
         END TRY
         BEGIN CATCH
-            REVERT;   -- 権限エラーはトランザクションをコミット不能にしないので切り替えを戻せる
+            REVERT;   -- a permission error does not make the transaction uncommittable, so the switch can be reverted
             INSERT INTO @results VALUES (@table, @action, ERROR_NUMBER());
         END CATCH;
 
@@ -68,7 +68,7 @@ BEGIN
     CLOSE tables;
     DEALLOCATE tables;
 
-    -- 229 = 権限がない
+    -- 229 = permission denied
     SELECT table_name, action, error_number INTO #actual FROM @results;
     SELECT table_name, action, 229 AS error_number INTO #expected FROM @results;
     EXEC tSQLt.AssertEqualsTable N'#expected', N'#actual';
@@ -97,7 +97,7 @@ GO
 CREATE PROCEDURE test_security.[test app_web_role is denied password_hash and sessions]
 AS
 BEGIN
-    -- カタログビューの列は照合順序が DB と違うので、比較用にそろえる
+    -- Catalog view columns use a different collation than the DB, so normalize them for comparison
     SELECT OBJECT_NAME(p.major_id) COLLATE DATABASE_DEFAULT AS object_name,
            COL_NAME(p.major_id, p.minor_id) COLLATE DATABASE_DEFAULT AS column_name,
            p.permission_name COLLATE DATABASE_DEFAULT AS permission_name,
@@ -105,7 +105,7 @@ BEGIN
     INTO #actual
     FROM sys.database_permissions AS p
     WHERE p.grantee_principal_id = DATABASE_PRINCIPAL_ID(N'app_web_role')
-      AND p.class = 1;   -- オブジェクト・列単位
+      AND p.class = 1;   -- object/column level
 
     CREATE TABLE #expected (object_name sysname, column_name sysname NULL,
                             permission_name nvarchar(128), state_desc nvarchar(60));
@@ -124,7 +124,7 @@ BEGIN
     INTO #actual
     FROM sys.database_permissions AS p
     WHERE p.grantee_principal_id = DATABASE_PRINCIPAL_ID(N'app_web_role')
-      AND p.class = 3   -- スキーマ単位
+      AND p.class = 3   -- schema level
       AND p.major_id = SCHEMA_ID(N'app');
 
     CREATE TABLE #expected (permission_name nvarchar(128), state_desc nvarchar(60));

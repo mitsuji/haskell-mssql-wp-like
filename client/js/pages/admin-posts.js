@@ -1,4 +1,4 @@
-// 管理画面: 記事の一覧と編集
+// Admin: post list and editor
 import { computed, reactive, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { api, errorMessage } from '../api.js';
@@ -21,7 +21,7 @@ export const AdminPostsPage = {
       .then((list) => {
         categories.value = list;
       })
-      .catch(() => {}); // 絞り込みの選択肢が出ないだけ（401 は共通の処理でログイン画面へ）
+      .catch(() => {}); // only the filter options are missing (401 goes to the login screen via the shared handler)
 
     async function load() {
       const q = route.query;
@@ -131,7 +131,7 @@ export const AdminPostEditPage = {
 
     watch(() => props.id, load, { immediate: true });
 
-    // 新しい記事では、スラッグを手で変えるまでタイトルから自動で作る
+    // For a new post, generate the slug from the title until it is edited manually
     watch(
       () => form.title,
       (title) => {

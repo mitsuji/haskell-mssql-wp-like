@@ -1,18 +1,18 @@
--- | persistent（persistent-mssql）のバックエンド: エンティティで読み書きする
+-- | persistent (persistent-mssql) backend: reads and writes via entities
 --
--- * 読み取りはエンティティ（"WpLike.Backend.Persistent.Schema"）の 'get' / 'getMany' /
---   'selectList' / 'count' と、フィルター（'==.', '<-.', '||.'、LIKE は 'BackendSpecificFilter'）。
---   結合はせず、著者やカテゴリはキーの一覧でまとめて読む（'getMany', '<-.'）。
---   persistent で書けない集計（カテゴリごとの記事数）だけ 'rawSql'（'??' でエンティティの列）。
--- * 書き込みもエンティティの 'insert' / 'update' / 'updateWhere' / 'delete' / 'deleteWhere' /
---   'insertMany_'。接続ユーザーは直接書き込み用（../../sql の app_writer_role）。
---   ストアドが DB の中で行っていた入力チェックや権限の判定は "WpLike.Rules"（共通）で行い、
---   DB を読む判定（重複、存在、「最後の admin」）をここで書く。
--- * セッションとパスワードの照合はストアドのまま（'rawQueryRes' で @EXEC name \@arg = ?, ...@）。
---   sessions テーブルと password_hash 列は直接読めない。ストアドが返す行はエンティティの列と
---   同じ並びなので、'fromPersistValues' でエンティティにする。
--- * 1 回の操作は 'runSqlPool' の 1 つのトランザクション。業務エラーは 'ApiError' を投げ、
---   ロールバックされる。ユニーク制約違反などの DB のエラーは mssql-simple の 'SqlError'。
+-- * Reads use the entities' ("WpLike.Backend.Persistent.Schema") 'get' / 'getMany' /
+--   'selectList' / 'count' and filters ('==.', '<-.', '||.'; LIKE via 'BackendSpecificFilter').
+--   No joins; authors and categories are read in bulk by key lists ('getMany', '<-.').
+--   Only the aggregation persistent cannot express (post counts per category) uses 'rawSql' ('??' for entity columns).
+-- * Writes also use the entities' 'insert' / 'update' / 'updateWhere' / 'delete' / 'deleteWhere' /
+--   'insertMany_'. The connecting user is the direct-write user (app_writer_role in ../../sql).
+--   Input validation and permission checks that the stored procedures performed inside the DB are done in "WpLike.Rules" (shared);
+--   the checks that read the DB (duplicates, existence, "the last active admin") are written here.
+-- * Sessions and password verification stay on stored procedures ('rawQueryRes' with @EXEC name \@arg = ?, ...@).
+--   The sessions table and the password_hash column cannot be read directly. The rows returned by the stored procedures have
+--   the same column order as the entities, so 'fromPersistValues' turns them into entities.
+-- * One operation is one 'runSqlPool' transaction. Business errors throw 'ApiError' and
+--   are rolled back. DB errors such as unique constraint violations are mssql-simple 'SqlError's.
 module WpLike.Backend.Persistent (newRepo) where
 
 import Control.Exception (SomeException, fromException, throwIO)
@@ -82,9 +82,9 @@ classify e = do
   fromDbError err.sqlErrorNumber err.sqlErrorMessage
 
 ------------------------------------------------------------------------------
--- ストアド
+-- Stored procedures
 
--- | ストアドを実行し、結果の行を読む（@EXEC name \@a = ?, \@b = ?@）
+-- | Run a stored procedure and read the result rows (@EXEC name \@a = ?, \@b = ?@)
 execProc :: Text -> [(Text, PersistValue)] -> Db [[PersistValue]]
 execProc name args = do
   rows <- rawQueryRes sql (map snd args)
@@ -92,13 +92,13 @@ execProc name args = do
   where
     sql = "EXEC " <> name <> " " <> T.intercalate ", " [n <> " = ?" | (n, _) <- args]
 
--- | 1 行目（ないときはサーバー内部のエラー）
+-- | The first row (an internal server error if there is none)
 firstRow :: Text -> [[PersistValue]] -> Db [PersistValue]
 firstRow name = \case
   row : _ -> pure row
   [] -> liftIO (throwIO (internalError ("no rows: " <> name)))
 
--- | ストアドの結果の行の先頭（id と、エンティティの列）をエンティティにする
+-- | Turn the leading part of a stored procedure result row (the id and the entity's columns) into an entity
 toEntity :: PersistEntity record => Int -> [PersistValue] -> Db (Entity record)
 toEntity width = \case
   i : rest ->
@@ -106,11 +106,11 @@ toEntity width = \case
       Entity <$> keyFromValues [i] <*> fromPersistValues (take width rest)
   [] -> liftIO (throwIO (internalError "empty row"))
 
--- | user_get_auth / session_get_user が返すユーザーの行（fn_user_rows の列: user_id と DbUser の 7 列）
+-- | The user row returned by user_get_auth / session_get_user (fn_user_rows columns: user_id and DbUser's 7 columns)
 userEntity :: [PersistValue] -> Db (Entity DbUser)
 userEntity = toEntity 7
 
--- | ユーザーの列の後ろの列（password_hash, expires_at）
+-- | The columns after the user columns (password_hash, expires_at)
 column :: PersistField a => Int -> [PersistValue] -> Db a
 column i row = case drop i row of
   v : _ -> either (liftIO . throwIO . internalError) pure (fromPersistValue v)
@@ -119,7 +119,7 @@ column i row = case drop i row of
 int :: Int -> PersistValue
 int = toPersistValue
 
--- | 業務エラー（トランザクションはロールバックされる）
+-- | A business error (the transaction is rolled back)
 throwApi :: ApiError -> Db a
 throwApi = liftIO . throwIO
 
@@ -130,9 +130,9 @@ whenM :: Db Bool -> Db () -> Db ()
 whenM c act = c >>= (`when` act)
 
 ------------------------------------------------------------------------------
--- ユーザー
+-- Users
 
--- | 作成。password_hash を含む書き込み用のエンティティ（DbUserAccount）で入れ、読み取り用で読み直す
+-- | Create. Insert with the write-side entity that includes password_hash (DbUserAccount), then re-read with the read-side one
 userCreate :: UserCreateReq -> Text -> Db User
 userCreate r passwordHash = do
   u <- rule (validateUserCreate r passwordHash)
@@ -157,7 +157,7 @@ userUpdate :: Int -> UserUpdateReq -> Db User
 userUpdate uid r = do
   v <- rule (validateUserUpdate r)
   let key = DbUserKey uid
-  -- admin でなくする・無効にする更新は、アクティブな admin の行をロックしてから判定する
+  -- Updates that remove admin or deactivate lock the active admin rows before checking
   when (v.role /= Admin || not v.isActive) lockActiveAdmins
   cur <- maybe (throwApi userNotFound) (pure . toUser . Entity key) =<< get key
   whenM (exists [DbUserEmail ==. v.email, DbUserId !=. key]) (throwApi emailExists)
@@ -175,7 +175,7 @@ userUpdate uid r = do
   unless v.isActive (deleteSessionsOf uid)
   getUser uid
 
--- | password_hash は書き込み用のエンティティで更新する。ほかの端末のセッションは無効にする
+-- | password_hash is updated via the write-side entity. Sessions on other devices are invalidated
 userSetPassword :: Int -> Text -> Db ()
 userSetPassword uid passwordHash = do
   whenM (not <$> exists [DbUserId ==. DbUserKey uid]) (throwApi userNotFound)
@@ -183,14 +183,14 @@ userSetPassword uid passwordHash = do
   update (DbUserAccountKey uid) [DbUserAccountPasswordHash =. passwordHash, DbUserAccountUpdatedAt =. now]
   deleteSessionsOf uid
 
--- | アクティブな admin の行を（値を変えずに）更新してロックする。
--- 「最後の admin」はほかの行にまたがる条件なので、行の版を読むだけ（READ_COMMITTED_SNAPSHOT）では
--- 同時に 2 人を降格したときに守れない。persistent はロックのヒント（UPDLOCK）を書けないので、
--- 更新でロックを取り、同じ判定をするほかのトランザクション（ストアドの UPDLOCK も）を待たせる。
+-- | Update the active admin rows (without changing values) to lock them.
+-- "The last active admin" is a condition spanning other rows, so just reading row versions (READ_COMMITTED_SNAPSHOT)
+-- cannot protect it when two admins are demoted concurrently. persistent cannot express lock hints (UPDLOCK), so
+-- take locks with an update and make other transactions doing the same check (including the stored procedures' UPDLOCK) wait.
 lockActiveAdmins :: Db ()
 lockActiveAdmins = updateWhere [DbUserRole ==. Admin, DbUserIsActive ==. True] [DbUserRole =. Admin]
 
--- | そのユーザーのセッションをすべて削除する（sessions は直接書き込めないのでストアド）
+-- | Delete all of the user's sessions (sessions cannot be written directly, so via a stored procedure)
 deleteSessionsOf :: Int -> Db ()
 deleteSessionsOf uid = void (execProc "session_delete_user" [("@user_id", int uid)])
 
@@ -202,7 +202,7 @@ userGet uid = fmap (toUser . Entity key) <$> get key
   where
     key = DbUserKey uid
 
--- | パスワードハッシュはエンティティにない（読めない）ので、ストアドで読む
+-- | The password hash is not in the entity (it cannot be read), so read it via a stored procedure
 userGetAuth :: Text -> Db (Maybe AuthUser)
 userGetAuth login = do
   rows <- execProc "user_get_auth" [("@login", toPersistValue login)]
@@ -213,8 +213,8 @@ userGetAuth login = do
 userList :: Int -> Int -> Db ([User], Int)
 userList offset limit = do
   users <- selectList [] [Asc DbUserId, OffsetBy offset, LimitTo limit]
-  -- 条件のない COUNT(*) は、列の DENY（password_hash）があるテーブルでは拒否される
-  -- （列を参照する条件があれば通る）ので、常に真の条件を付ける
+  -- COUNT(*) without a condition is denied on a table with a column DENY (password_hash)
+  -- (it passes if a condition references a column), so add an always-true condition
   total <- count [DbUserId >. DbUserKey 0]
   pure (map toUser users, total)
 
@@ -231,10 +231,10 @@ userDelete uid reassignTo = do
     whenM (not <$> exists [DbUserId ==. to]) (throwApi reassignToNotFound)
     now <- dbNow
     updateWhere [DbPostAuthorId ==. key] [DbPostAuthorId =. to, DbPostUpdatedAt =. now]
-  delete key -- セッションは外部キーの ON DELETE CASCADE で消える
+  delete key -- Sessions are removed by the foreign key's ON DELETE CASCADE
 
 ------------------------------------------------------------------------------
--- セッション（sessions はエンティティにしない。Web 用ログインから直接読めないので、すべてストアド）
+-- Sessions (sessions are not an entity; they cannot be read directly by the web login, so everything goes through stored procedures)
 
 sessionCreate :: ByteString -> Int -> Int -> Db UTCTime
 sessionCreate sid uid ttl =
@@ -255,9 +255,9 @@ sessionDelete :: ByteString -> Db ()
 sessionDelete sid = void (execProc "session_delete" [("@session_id", PersistByteString sid)])
 
 ------------------------------------------------------------------------------
--- カテゴリ
+-- Categories
 
--- | 記事数の集計は persistent のクエリでは書けないので rawSql。?? はエンティティの列に展開される
+-- | Post count aggregation cannot be written as a persistent query, so rawSql. ?? expands to the entity's columns
 categoryList :: Db [CategoryStats]
 categoryList =
   map toStats
@@ -289,7 +289,7 @@ categoryList =
 categoryCreate :: CategoryReq -> Db Category
 categoryCreate r = do
   v <- rule (validateCategory r)
-  -- 名前の比較は DB の照合順序（大文字小文字を区別しない）で行う
+  -- Names are compared using the DB collation (case-insensitive)
   whenM (isJust <$> getBy (UniqueCategoryName v.name)) (throwApi categoryNameExists)
   whenM (isJust <$> getBy (UniqueCategorySlug v.slug)) (throwApi categorySlugExists)
   now <- dbNow
@@ -323,7 +323,7 @@ categoryUpdate cid r = do
       ]
   pure (toCategory (Entity key c))
 
--- | 記事との関連（post_categories）は外部キーの ON DELETE CASCADE で消える
+-- | Links to posts (post_categories) are removed by the foreign key's ON DELETE CASCADE
 categoryDelete :: Int -> Db ()
 categoryDelete cid = do
   let key = DbCategoryKey cid
@@ -332,7 +332,7 @@ categoryDelete cid = do
   delete key
 
 ------------------------------------------------------------------------------
--- 記事
+-- Posts
 
 postCreate :: Int -> PostReq -> Db Post
 postCreate actor r = do
@@ -364,7 +364,7 @@ postUpdate actor pid r = do
   checkCanEdit actor cur
   v <- rule (validatePost r)
   whenM (exists [DbPostSlug ==. v.slug, DbPostId !=. key]) (throwApi postSlugExists)
-  cats <- traverse categoryKeys v.categoryIds -- Nothing ならカテゴリは変更しない
+  cats <- traverse categoryKeys v.categoryIds -- Nothing means categories are unchanged
   now <- dbNow
   update
     key
@@ -381,7 +381,7 @@ postUpdate actor pid r = do
     insertMany_ [DbPostCategory key c | c <- cs]
   getPost pid
 
--- | 記事との関連（post_categories）は外部キーの ON DELETE CASCADE で消える
+-- | Links to posts (post_categories) are removed by the foreign key's ON DELETE CASCADE
 postDelete :: Int -> Int -> Db ()
 postDelete actor pid = do
   let key = DbPostKey pid
@@ -394,7 +394,7 @@ checkCanEdit actor p = do
   mu <- userGet actor
   unless (maybe False (`canEditPost` p.dbPostAuthorId.unDbUserKey) mu) (throwApi permissionDenied)
 
--- | 記事に付けるカテゴリのキー。存在しない id があれば 50003 相当のエラー、空なら「未分類」
+-- | Category keys to attach to a post. An error equivalent to 50003 if any id does not exist; "Uncategorized" if empty
 categoryKeys :: [Int] -> Db [DbCategoryId]
 categoryKeys [] = maybe [] (pure . entityKey) <$> getBy (UniqueCategorySlug defaultCategorySlug)
 categoryKeys ids = do
@@ -420,8 +420,8 @@ postGetPublished slug = do
   mp <- selectFirst ((DbPostSlug ==. slug) : published) []
   maybe (pure Nothing) (fmap listToMaybe . toPosts . pure) mp
 
--- | 公開中: status が published で、公開日時が過去。
--- 基準の時刻は、ストアドやほかのバックエンドと同じく DB の時刻（SYSUTCDATETIME()）にする。
+-- | Published: status is published and the publication time is in the past.
+-- The reference time is the DB time (SYSUTCDATETIME()), as in the stored procedures and other backends.
 publishedFilters :: Db [Filter DbPost]
 publishedFilters = do
   now <- dbNow
@@ -433,12 +433,12 @@ dbNow =
     Single t : _ -> pure t
     [] -> liftIO (throwIO (internalError "SYSUTCDATETIME"))
 
--- | LIKE（persistent に演算子がないので、バックエンド固有のフィルターで書く。
--- 演算子の文字列は列名と ? の間にそのまま入るので、前後に空白を付ける）
+-- | LIKE (persistent has no operator for it, so it is written as a backend-specific filter.
+-- The operator string is inserted verbatim between the column name and ?, so it is padded with spaces)
 like :: EntityField record Text -> Text -> Filter record
 like field pat = Filter field (FilterValue pat) (BackendSpecificFilter " LIKE ")
 
--- | 部分一致の LIKE のパターン（SQL Server の LIKE で特別な % _ [ を [] で囲む）
+-- | LIKE pattern for substring match (wraps % _ [, which are special in SQL Server LIKE, in [])
 likePattern :: Text -> Text
 likePattern s = "%" <> T.concatMap esc s <> "%"
   where
@@ -446,7 +446,7 @@ likePattern s = "%" <> T.concatMap esc s <> "%"
       | ch `elem` ("%_[" :: String) = T.pack ['[', ch, ']']
       | otherwise = T.singleton ch
 
--- | カテゴリの付いた記事のキー（結合できないので、先に post_categories を読んで '<-.' にする）
+-- | Keys of posts with a category (joins are not possible, so read post_categories first and use '<-.')
 postsInCategory :: DbCategoryId -> Db [DbPostId]
 postsInCategory cid =
   map (\link -> link.entityVal.dbPostCategoryPostId)
@@ -479,7 +479,7 @@ postListPublished categorySlug offset limit = do
       pure [DbPostId <-. ids]
   pagePosts (published <> inCategory) [Desc DbPostPublishedAt, Desc DbPostId] offset limit
 
--- | 1 ページ分の記事と総件数
+-- | One page of posts and the total count
 pagePosts :: [Filter DbPost] -> [SelectOpt DbPost] -> Int -> Int -> Db ([Post], Int)
 pagePosts filters order offset limit = do
   ps <- selectList filters (order <> [OffsetBy offset, LimitTo limit])
@@ -487,13 +487,13 @@ pagePosts filters order offset limit = do
   posts <- toPosts ps
   pure (posts, total)
 
--- | 記事に著者の表示名と名前順のカテゴリを付ける（記事の数によらず、著者・カテゴリとも 1 回ずつ読む）
+-- | Attach the author's display name and categories ordered by name to posts (regardless of the number of posts, authors and categories are each read once)
 toPosts :: [Entity DbPost] -> Db [Post]
 toPosts [] = pure []
 toPosts ps = do
   authors <- getMany (nub [p.entityVal.dbPostAuthorId | p <- ps])
   links <- selectList [DbPostCategoryPostId <-. map entityKey ps] []
-  -- カテゴリは DB の照合順序で名前順に読み、その順で記事ごとに分ける
+  -- Categories are read in name order using the DB collation, then split per post in that order
   cats <- selectList [DbCategoryId <-. nub [l.entityVal.dbPostCategoryCategoryId | l <- links]] [Asc DbCategoryName, Asc DbCategoryId]
   let catsOfPost =
         Map.fromListWith
@@ -509,7 +509,7 @@ toPosts ps = do
     ]
 
 ------------------------------------------------------------------------------
--- エンティティからモデルへ
+-- From entities to the model
 
 toUser :: Entity DbUser -> User
 toUser (Entity key u) =

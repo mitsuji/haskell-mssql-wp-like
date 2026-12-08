@@ -1,7 +1,7 @@
--- | 接続プールとストアドの呼び出し
+-- | Connection pool and stored procedure calls
 --
--- 追加・更新・削除はすべてストアド経由で行う（DB 側で Web 用ロールに書き込み権限がない）。
--- ログインユーザーの既定スキーマが app なので、ストアド名に app. は付けない。
+-- All inserts, updates and deletes go through stored procedures (the web role has no write permission in the DB).
+-- The login user's default schema is app, so stored procedure names are not prefixed with app.
 module WpLike.Backend.MssqlSimple.Db
   ( Db
   , newDb
@@ -39,15 +39,15 @@ import WpLike.Error (internalError)
 
 newtype Db = Db (Pool Connection)
 
--- | 接続プールを作る。接続は使うときに張り、300 秒使われなければ閉じる。
+-- | Create the connection pool. Connections are opened on use and closed after 300 seconds unused.
 newDb :: ConnectSettings -> Int -> IO Db
 newDb settings size =
   Db <$> newPool (defaultPoolConfig (connectWith settings) close 300 size)
 
--- | プールから接続を借りる。
+-- | Borrow a connection from the pool.
 --
--- SQL のエラー (THROW など) では接続はそのまま使えるので返却し、
--- 通信が壊れたときだけ捨てる。
+-- On SQL errors (THROW etc.) the connection is still usable, so it is returned;
+-- it is discarded only when communication breaks.
 withConnection :: Db -> (Connection -> IO a) -> IO a
 withConnection (Db pool) act = mask $ \restore -> do
   (conn, local) <- takeResource pool
@@ -58,25 +58,25 @@ withConnection (Db pool) act = mask $ \restore -> do
   release
   pure r
 
--- | ストアドを呼び、最初の結果セットの行を返す
+-- | Call a stored procedure and return the rows of the first result set
 procRows :: FromRow r => Db -> Text -> [Param] -> IO [r]
 procRows db name ps = withConnection db $ \conn -> fst <$> callProc conn name ps nextResult
 
--- | 0 行または 1 行を返すストアド
+-- | A stored procedure returning zero or one row
 procMaybe :: FromRow r => Db -> Text -> [Param] -> IO (Maybe r)
 procMaybe db name ps = listToMaybe <$> procRows db name ps
 
--- | 必ず 1 行を返すストアド（0 行ならサーバー内部のエラー）
+-- | A stored procedure that always returns one row (zero rows is an internal server error)
 procOne :: FromRow r => Db -> Text -> [Param] -> IO r
 procOne db name ps =
   procMaybe db name ps
     >>= maybe (throwIO (internalError ("procedure returned no rows: " <> name))) pure
 
--- | 結果セットを返さないストアド
+-- | A stored procedure that returns no result set
 procExec :: Db -> Text -> [Param] -> IO ()
 procExec db name ps = withConnection db $ \conn -> void (callProc_ conn name ps)
 
--- | DB に接続できるか確かめる
+-- | Check that the DB is reachable
 ping :: Db -> IO ()
 ping db = withConnection db $ \conn -> do
   _ <- query_ conn "SELECT 1" :: IO [Only Int]

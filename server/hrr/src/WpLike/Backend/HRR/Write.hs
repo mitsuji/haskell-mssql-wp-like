@@ -1,19 +1,19 @@
--- | HRR（relational-query）のバックエンドの書き込み: 型付きの INSERT / UPDATE / DELETE
+-- | Writes for the HRR (relational-query) backend: typed INSERT / UPDATE / DELETE
 --
--- * 文は 'insertValue'（列への代入 '<-#'）、'update'（SET の代入と 'wheres'）、'delete' で組み立て、
---   値はプレースホルダー（"WpLike.Backend.HRR.Params" のレコード）で渡す。
---   HRR の UPDATE / DELETE は対象テーブルに別名を付ける（UPDATE app.users T0 SET ...）が、
---   SQL Server はこの形を受け付けない。そこで 'tsqlUpdate' / 'tsqlDelete' で、別名を FROM 句で
---   宣言する T-SQL の形（UPDATE T0 SET ... FROM app.users T0 WHERE ...）に直してから使う。
---   接続ユーザーは直接書き込み用（../../sql の app_writer_role）。
--- * ストアドが DB の中で行っていた入力チェックや権限の判定は "WpLike.Rules"（共通）で行い、
---   DB を読む判定（重複、存在、「最後の admin」）をここで 'Relation' として書く。
--- * HRR の INSERT は生成された id を返さない（OUTPUT 句がない）。HDBC-mssql の ? 付きの文は
---   sp_executesql で実行されるので、あとの文の SCOPE_IDENTITY() でも取れない。
---   そこで、作った行を一意の列（ログイン名、スラッグ）で読み直す。
--- * セッションはストアドのまま（sessions は直接読み書きできない）。
--- * 呼び出し側（"WpLike.Backend.HRR"）が 1 回の操作を 1 つのトランザクションで実行する。
---   業務エラーは 'ApiError' を投げ、ロールバックされる。
+-- * Statements are built with 'insertValue' (column assignment '<-#'), 'update' (SET assignments and 'wheres') and 'delete',
+--   with values passed as placeholders (records from "WpLike.Backend.HRR.Params").
+--   HRR's UPDATE / DELETE give the target table an alias (UPDATE app.users T0 SET ...), but
+--   SQL Server does not accept this form. So 'tsqlUpdate' / 'tsqlDelete' rewrite them into the T-SQL form that
+--   declares the alias in a FROM clause (UPDATE T0 SET ... FROM app.users T0 WHERE ...) before use.
+--   The connecting user is the direct-write user (app_writer_role in ../../sql).
+-- * Input validation and permission checks that the stored procedures performed inside the DB are done in "WpLike.Rules" (shared);
+--   the checks that read the DB (duplicates, existence, "the last active admin") are written here as 'Relation's.
+-- * HRR's INSERT does not return the generated id (no OUTPUT clause). HDBC-mssql statements with ? are
+--   run via sp_executesql, so SCOPE_IDENTITY() in a later statement cannot get it either.
+--   Instead, the created row is re-read by a unique column (login name, slug).
+-- * Sessions stay on stored procedures (sessions cannot be read or written directly).
+-- * The caller ("WpLike.Backend.HRR") runs one operation in one transaction.
+--   Business errors throw 'ApiError' and are rolled back.
 module WpLike.Backend.HRR.Write
   ( userCreate
   , userUpdate
@@ -57,7 +57,7 @@ import WpLike.Model
 import WpLike.Rules
 
 ------------------------------------------------------------------------------
--- ユーザー
+-- Users
 
 insertUser :: Insert NewUserRow
 insertUser = insertValue $ do
@@ -90,10 +90,10 @@ updatePassword = tsqlUpdate . update $ \u -> do
     wheres $ u ! UA.userId' .=. v ! pwUserId'
   pure ph
 
--- | アクティブな admin の行を（値を変えずに）更新してロックする。
--- 「最後の admin」はほかの行にまたがる条件なので、行の版を読むだけ（READ_COMMITTED_SNAPSHOT）では
--- 同時に 2 人を降格したときに守れない。HRR はロックのヒント（UPDLOCK）を書けないので、
--- 更新でロックを取り、同じ判定をするほかのトランザクション（ストアドの UPDLOCK も）を待たせる。
+-- | Update the active admin rows (without changing values) to lock them.
+-- "The last active admin" is a condition spanning other rows, so just reading row versions (READ_COMMITTED_SNAPSHOT)
+-- cannot protect it when two admins are demoted concurrently. HRR cannot express lock hints (UPDLOCK), so
+-- take locks with an update and make other transactions doing the same check (including the stored procedures' UPDLOCK) wait.
 lockActiveAdmins :: Update ()
 lockActiveAdmins = tsqlUpdate . updateNoPH $ \u -> do
   U.role' <-# u ! U.role'
@@ -132,7 +132,7 @@ activeAdminIds = relation $ do
   wheres $ u ! U.isActive' .=. bitTrue
   pure (u ! U.userId')
 
--- | 著者の記事の数
+-- | Number of posts by an author
 postCountByAuthor :: Relation Int32 Int32
 postCountByAuthor = aggregateRelation' $ placeholder $ \uid -> do
   p <- query posts
@@ -152,7 +152,7 @@ userCreate c r passwordHash = do
 userUpdate :: Connection -> Int -> UserUpdateReq -> IO User
 userUpdate c uid r = do
   v <- rule (validateUserUpdate r)
-  -- admin でなくする・無効にする更新は、アクティブな admin の行をロックしてから判定する
+  -- Updates that remove admin or deactivate lock the active admin rows before checking
   when (v.role /= Admin || not v.isActive) $ void (runUpdate c lockActiveAdmins ())
   cur <- maybe (throwIO userNotFound) (pure . toUser) . listToMaybe =<< runQuery' c (relationalQuery userById) (i32 uid)
   others <- filter (/= i32 uid) <$> runQuery' c (relationalQuery userIdsByEmail) v.email
@@ -165,7 +165,7 @@ userUpdate c uid r = do
   unless v.isActive (deleteSessionsOf c uid)
   getUser c (i32 uid)
 
--- | パスワードを更新し、ほかの端末のセッションを無効にする
+-- | Update the password and invalidate sessions on other devices
 userSetPassword :: Connection -> Int -> Text -> IO ()
 userSetPassword c uid passwordHash = do
   now <- dbNow c
@@ -188,9 +188,9 @@ userDelete c uid reassignTo = do
     when (null target) (throwIO reassignToNotFound)
     now <- dbNow c
     void (runUpdate c reassignPosts (Reassign to now (i32 uid)))
-  void (runDelete c deleteUser (i32 uid)) -- セッションは外部キーの ON DELETE CASCADE で消える
+  void (runDelete c deleteUser (i32 uid)) -- Sessions are removed by the foreign key's ON DELETE CASCADE
 
--- | そのユーザーのセッションをすべて削除する（sessions は直接書き込めないのでストアド）
+-- | Delete all of the user's sessions (sessions cannot be written directly, so via a stored procedure)
 deleteSessionsOf :: Connection -> Int -> IO ()
 deleteSessionsOf c uid = void (execProc c "session_delete_user" [("@user_id", toSql uid)])
 
@@ -198,7 +198,7 @@ getUser :: Connection -> Int32 -> IO User
 getUser c uid = maybe (throwIO userNotFound) (pure . toUser) . listToMaybe =<< runQuery' c (relationalQuery userById) uid
 
 ------------------------------------------------------------------------------
--- カテゴリ
+-- Categories
 
 insertCategory :: Insert NewCategoryRow
 insertCategory = insertValue $ do
@@ -220,13 +220,13 @@ updateCategory = tsqlUpdate . update $ \cat -> do
     wheres $ cat ! C.categoryId' .=. v ! ccCategoryId'
   pure ph
 
--- | 記事との関連（post_categories）は外部キーの ON DELETE CASCADE で消える
+-- | Links to posts (post_categories) are removed by the foreign key's ON DELETE CASCADE
 deleteCategory :: Delete Int32
 deleteCategory = tsqlDelete . delete $ \cat -> do
   (ph, ()) <- placeholder $ \cid -> wheres $ cat ! C.categoryId' .=. cid
   pure ph
 
--- | 名前の比較は DB の照合順序（大文字小文字を区別しない）で行う
+-- | Names are compared using the DB collation (case-insensitive)
 categoryIdsByName :: Relation Text Int32
 categoryIdsByName = relation' $ placeholder $ \name -> do
   cat <- query categories
@@ -271,7 +271,7 @@ getCategory c cid =
   maybe (throwIO categoryNotFound) (pure . toCategory) . listToMaybe =<< runQuery' c (relationalQuery categoryById) cid
 
 ------------------------------------------------------------------------------
--- 記事
+-- Posts
 
 insertPost :: Insert NewPostRow
 insertPost = insertValue $ do
@@ -300,7 +300,7 @@ updatePost = tsqlUpdate . update $ \p -> do
     wheres $ p ! P.postId' .=. v ! pcPostId'
   pure ph
 
--- | 記事との関連（post_categories）は外部キーの ON DELETE CASCADE で消える
+-- | Links to posts (post_categories) are removed by the foreign key's ON DELETE CASCADE
 deletePost :: Delete Int32
 deletePost = tsqlDelete . delete $ \p -> do
   (ph, ()) <- placeholder $ \pid -> wheres $ p ! P.postId' .=. pid
@@ -323,7 +323,7 @@ postIdsBySlug = relation' $ placeholder $ \slug -> do
   wheres $ p ! P.slug' .=. slug
   pure (p ! P.postId')
 
--- | 指定した id のうち存在するカテゴリ（id は数値なのでリテラルにする）
+-- | The categories among the given ids that exist (ids are numbers, so they are literals)
 existingCategoryIds :: [Int32] -> Relation () Int32
 existingCategoryIds ids = relation $ do
   cat <- query categories
@@ -361,7 +361,7 @@ postUpdate c actor pid r = do
   checkCanEdit c actor cur
   v <- rule (validatePost r)
   whenM (any (/= i32 pid) <$> runQuery' c (relationalQuery postIdsBySlug) v.slug) (throwIO postSlugExists)
-  cats <- traverse (categoryKeys c) v.categoryIds -- Nothing ならカテゴリは変更しない
+  cats <- traverse (categoryKeys c) v.categoryIds -- Nothing means categories are unchanged
   now <- dbNow c
   _ <-
     runUpdate c updatePost $
@@ -391,7 +391,7 @@ checkCanEdit c actor p = do
   mu <- listToMaybe . map toUser <$> runQuery' c (relationalQuery userById) (i32 actor)
   unless (maybe False (`canEditPost` fromIntegral (P.authorId p)) mu) (throwIO permissionDenied)
 
--- | 記事に付けるカテゴリの id。存在しない id があればエラー、空なら「未分類」
+-- | Category ids to attach to a post. An error if any id does not exist; "Uncategorized" if empty
 categoryKeys :: Connection -> [Int] -> IO [Int32]
 categoryKeys c [] = runQuery' c (relationalQuery categoryIdsBySlug) defaultCategorySlug
 categoryKeys c ids = do
@@ -404,11 +404,11 @@ getPost :: Connection -> Int32 -> IO Post
 getPost c pid = maybe (throwIO postNotFound) pure =<< hrrReads.readPost c (fromIntegral pid)
 
 ------------------------------------------------------------------------------
--- SQL Server 向けの手直し
+-- Fixups for SQL Server
 
--- | @UPDATE \<table\> T0 SET \<sets\> WHERE \<cond\>@ を
--- @UPDATE T0 SET \<sets\> FROM \<table\> T0 WHERE \<cond\>@ にする。
--- SET の右辺と WHERE は別名 T0 で列を参照しているので、別名は残して FROM 句で宣言する。
+-- | Turn @UPDATE \<table\> T0 SET \<sets\> WHERE \<cond\>@ into
+-- @UPDATE T0 SET \<sets\> FROM \<table\> T0 WHERE \<cond\>@.
+-- The right-hand sides of SET and the WHERE refer to columns via the alias T0, so keep the alias and declare it in a FROM clause.
 tsqlUpdate :: Update p -> Update p
 tsqlUpdate u = unsafeTypedUpdate $ case words (untypeUpdate u) of
   "UPDATE" : tbl : alias : "SET" : rest ->
@@ -418,7 +418,7 @@ tsqlUpdate u = unsafeTypedUpdate $ case words (untypeUpdate u) of
   where
     breakWhere = break (== "WHERE")
 
--- | @DELETE FROM \<table\> T0 WHERE ...@ を @DELETE T0 FROM \<table\> T0 WHERE ...@ にする
+-- | Turn @DELETE FROM \<table\> T0 WHERE ...@ into @DELETE T0 FROM \<table\> T0 WHERE ...@
 tsqlDelete :: Delete p -> Delete p
 tsqlDelete d = unsafeTypedDelete $ case words (untypeDelete d) of
   "DELETE" : "FROM" : tbl : alias : rest -> unwords (["DELETE", alias, "FROM", tbl, alias] ++ rest)
@@ -429,7 +429,7 @@ tsqlDelete d = unsafeTypedDelete $ case words (untypeDelete d) of
 i32 :: Int -> Int32
 i32 = fromIntegral
 
--- | DB の現在時刻（ストアドと同じく、日時は DB の時計で決める）
+-- | The DB's current time (as in the stored procedures, timestamps are decided by the DB clock)
 dbNow :: Connection -> IO LocalTime
 dbNow c = quickQuery' c "SELECT SYSUTCDATETIME()" [] >>= \case
   [v] : _ -> pure (fromSql v)

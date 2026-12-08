@@ -1,7 +1,7 @@
 cabal-version:      3.0
 name:               wp-like-hdbc
 version:            0.1.0.0
-synopsis:           wp-like のバックエンド: HDBC-mssql（SQL 文と ? のプレースホルダー）
+synopsis:           wp-like backend: HDBC-mssql (SQL statements and ? placeholders)
 license:            NONE
 build-type:         Simple
 
@@ -21,7 +21,7 @@ common deps
         base                  >= 4.17 && < 5,
         wp-like-core
 
--- ../hrr からも使う（接続プールとセッションのストアドの呼び出し）
+-- Also used by ../hrr (connection pool and session stored procedure calls)
 library
     import:           warnings, deps
     hs-source-dirs:   src

@@ -1,79 +1,79 @@
-# client — Vue 3 クライアント（ビルドなし）
+# client — Vue 3 client (no build)
 
-公開側のブログと管理画面。サーバー（`../server`）が静的ファイルとして配信する。
+The public blog and the admin panel. Served as static files by the server (`../server`).
 
-- Vue 3 + vue-router を **importmap** で読み込む ES モジュール。コンパイル・バンドルはしない。
-- コンポーネントは Composition API（`setup()`）。
-- テンプレートは `index.html` の `<template id="tpl-...">` に書き、コンポーネントから `template: '#tpl-...'` で参照する
-  （Vue の実行時コンパイラ付きのビルド `vue.esm-browser.prod.js` を使う）。
-- Vue と vue-router は `vendor/` に同梱している（CDN に依存しない）。差し替えるときは npm のパッケージの
-  `dist/vue.esm-browser.prod.js` と `dist/vue-router.esm-browser.prod.js` をコピーする。
+- ES modules that load Vue 3 + vue-router via an **importmap**. No compiling or bundling.
+- Components use the Composition API (`setup()`).
+- Templates are written in `<template id="tpl-...">` elements in `index.html` and referenced from components with `template: '#tpl-...'`
+  (uses the Vue build with the runtime compiler, `vue.esm-browser.prod.js`).
+- Vue and vue-router are bundled in `vendor/` (no CDN dependency). To replace them, copy
+  `dist/vue.esm-browser.prod.js` and `dist/vue-router.esm-browser.prod.js` from the npm packages.
 
-## 構成
+## Layout
 
 ```
-index.html              importmap と、すべてのテンプレート
+index.html              importmap and all templates
 css/style.css
-js/main.js              ルーティング、ログインの確認（ナビゲーションガード）、起動
-js/api.js               fetch のラッパー（エラーは ApiError。メッセージの日本語化）
-js/auth.js              ログイン中のユーザー（共有の reactive な状態）
-js/format.js            日時・スラッグなどの変換（DOM を使わない純粋な関数）
-js/sanitize.js          記事本文の HTML の無害化（XSS 対策）
-js/notify.js            画面右上の通知
-js/components.js        ページ送り、状態のバッジ
-js/pages/*.js           画面
-vendor/                 Vue, vue-router（MIT）
-tests/                  テスト
+js/main.js              routing, login check (navigation guard), startup
+js/api.js               fetch wrapper (errors are ApiError; Japanese localization of messages)
+js/auth.js              logged-in user (shared reactive state)
+js/format.js            date/time, slug, etc. conversions (pure functions, no DOM)
+js/sanitize.js          sanitizing post body HTML (XSS protection)
+js/notify.js            notifications in the top-right corner of the screen
+js/components.js        pager, status badge
+js/pages/*.js           pages
+vendor/                 Vue, vue-router (MIT)
+tests/                  tests
 ```
 
-### in-DOM テンプレートの注意
+### Caveats of in-DOM templates
 
-テンプレートはブラウザが HTML として解析するので、単一ファイルコンポーネントとは書き方が少し違う。
+Templates are parsed by the browser as HTML, so they are written slightly differently from single-file components.
 
-- 属性名は小文字になる → props はケバブケースで渡す（`:per-page="..."`）
-- 自己終了タグは使えない → `<app-pager ...></app-pager>`
-- `<table>` の中に独自のコンポーネントを直接置かない（HTML の解析で外に出される）
+- Attribute names are lowercased → pass props in kebab-case (`:per-page="..."`)
+- Self-closing tags cannot be used → `<app-pager ...></app-pager>`
+- Do not place custom components directly inside `<table>` (HTML parsing moves them outside)
 
-## 画面
+## Pages
 
-| URL | 画面 | 権限 |
+| URL | Page | Permission |
 |---|---|---|
-| `/` | 公開記事の一覧 | |
-| `/category/:slug` | カテゴリ別の公開記事 | |
-| `/posts/:slug` | 記事 | |
-| `/login` | ログイン（`?redirect=` で戻り先） | |
-| `/admin/posts` | 記事の一覧（状態・カテゴリ・自分の記事・キーワードで絞り込み） | ログイン |
-| `/admin/posts/new`, `/admin/posts/:id` | 記事の作成・編集・削除（他人の記事は閲覧のみ） | ログイン |
-| `/admin/categories` | カテゴリの一覧・作成・編集・削除 | 変更は editor / admin |
-| `/admin/users`, `/admin/users/new`, `/admin/users/:id` | ユーザーの管理 | admin |
-| `/admin/profile` | 自分の情報とパスワードの変更 | ログイン |
+| `/` | List of published posts | |
+| `/category/:slug` | Published posts by category | |
+| `/posts/:slug` | Post | |
+| `/login` | Login (`?redirect=` sets the return destination) | |
+| `/admin/posts` | List of posts (filter by status, category, own posts, keyword) | Logged in |
+| `/admin/posts/new`, `/admin/posts/:id` | Create / edit / delete posts (other users' posts are view-only) | Logged in |
+| `/admin/categories` | List / create / edit / delete categories | Changes require editor / admin |
+| `/admin/users`, `/admin/users/new`, `/admin/users/:id` | User management | admin |
+| `/admin/profile` | Own profile and password change | Logged in |
 
-- 権限の検査はクライアントでは表示の切り替えだけ。実際の検査はサーバー（とストアド）で行う。
-- 管理画面で 401（セッション切れ）になったら、ログイン画面に戻る。
-- 記事の本文は HTML。投稿者（author）も書けるので、表示前に `sanitizeHtml` で許可したタグ・属性だけを残す
-  （script・iframe・on* 属性・style 属性・`javascript:` の URL などを除く）。
+- Permission checks on the client only toggle what is displayed. The actual checks are done by the server (and the stored procedures).
+- If the admin panel gets a 401 (session expired), it returns to the login page.
+- Post bodies are HTML. Since authors can write them too, `sanitizeHtml` keeps only allowed tags and attributes before display
+  (removing script, iframe, on* attributes, style attributes, `javascript:` URLs, etc.).
 
-## 開発
+## Development
 
-サーバーを起動すれば、`http://localhost:3000/` で動く（`../server/README.md`）。ファイルを保存してブラウザを再読み込みするだけで反映される。
+Once the server is running, the client works at `http://localhost:3000/` (`../server/README.md`). Just save a file and reload the browser to see changes.
 
-## テスト
+## Tests
 
 ```bash
 cd client
 
-# 単体テスト（format.js, api.js の純粋な関数）
+# Unit tests (pure functions in format.js, api.js)
 node --test tests/unit.test.mjs
 
-# E2E テスト（起動中のサーバーをブラウザで操作する。Playwright が必要）
-#   ../sql/setup.sh で作り直した直後の DB で実行する。作ったデータは最後に消す。
+# E2E tests (drive a running server in a browser; requires Playwright)
+#   Run against a DB freshly recreated with ../sql/setup.sh. Data created is deleted at the end.
 BASE_URL=http://localhost:3000 node --test tests/e2e.test.mjs
 
-# 主要な画面のスクリーンショットを撮って PDF にまとめる
+# Take screenshots of the main pages and combine them into a PDF
 SCREENSHOT_DIR=/tmp/shots node --test tests/e2e.test.mjs
 node tests/make-pdf.mjs /tmp/shots screens.pdf
 ```
 
-E2E テストの内容: 公開側の表示と 404、ログイン（失敗・戻り先）、カテゴリと記事の作成・入力チェック・重複エラー、
-絞り込み、公開側への反映、本文の無害化（XSS）、ユーザーの作成、最後の管理者の保護、投稿者の権限（閲覧のみ・
-画面の制限）、パスワードの変更、セッション切れ、スマートフォンの表示、記事の引き継ぎとユーザーの削除。
+What the E2E tests cover: public site display and 404, login (failure, return destination), creating categories and posts, input validation, duplicate errors,
+filtering, reflection on the public site, body sanitization (XSS), user creation, protection of the last admin, author permissions (view-only,
+restricted screens), password change, session expiry, smartphone layout, post reassignment and user deletion.

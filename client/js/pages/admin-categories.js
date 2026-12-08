@@ -1,4 +1,4 @@
-// 管理画面: カテゴリ（一覧と同じ画面で作成・編集する）
+// Admin: categories (created and edited on the same screen as the list)
 import { computed, reactive, ref, watch } from 'vue';
 import { api, errorMessage } from '../api.js';
 import { hasRole } from '../auth.js';
@@ -19,7 +19,7 @@ export const AdminCategoriesPage = {
     const errors = reactive({ name: '', slug: '' });
     const slugTouched = ref(false);
     const canManage = computed(() => hasRole('admin', 'editor'));
-    // 「未分類」は記事の既定のカテゴリ。スラッグは変更できない（DB でも禁止している）
+    // The "uncategorized" category is the default for posts. Its slug cannot be changed (the DB forbids it too)
     const isDefault = computed(() => form.id !== null && list.value.some((c) => c.category_id === form.id && c.slug === 'uncategorized'));
 
     async function load() {

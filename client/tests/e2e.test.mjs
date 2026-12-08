@@ -1,12 +1,12 @@
-// E2E テスト: 起動中のサーバー（クライアントを配信している）をブラウザで操作する
+// E2E tests: drive a running server (which serves the client) in a browser
 //
 //   BASE_URL=http://localhost:3000 node --test tests/e2e.test.mjs
 //
-// * 前提: ../sql/setup.sh で作り直した直後の DB（初期データの admin / admin と hello-world がある）。
-//   最後に作ったデータを消すので、成功すれば続けて実行できる。
-// * SCREENSHOT_DIR を指定すると、主要な画面のスクリーンショットと manifest.json を保存する
-//   （tests/make-pdf.mjs で PDF にまとめる）。
-// * Playwright（chromium）が必要。
+// * Assumes a DB freshly recreated by ../sql/setup.sh (with the seed admin / admin and hello-world).
+//   The data created is deleted at the end, so a successful run can be repeated.
+// * With SCREENSHOT_DIR set, saves screenshots of the main screens and a manifest.json
+//   (combined into a PDF by tests/make-pdf.mjs).
+// * Requires Playwright (chromium).
 import assert from 'node:assert/strict';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
@@ -26,7 +26,7 @@ let page;
 const pageErrors = [];
 const shots = [];
 
-/** スクリーンショット（SCREENSHOT_DIR があるときだけ） */
+/** Take a screenshot (only when SCREENSHOT_DIR is set) */
 async function shot(name, title, caption, target = page) {
   if (!SHOT_DIR) return;
   await target.evaluate(() => document.fonts.ready);
@@ -39,7 +39,7 @@ async function newPage(ctx) {
   const p = await ctx.newPage();
   p.setDefaultTimeout(TIMEOUT);
   p.on('pageerror', (err) => pageErrors.push(err.message));
-  p.on('dialog', (dialog) => dialog.accept()); // confirm() は常に OK
+  p.on('dialog', (dialog) => dialog.accept()); // always accept confirm()
   return p;
 }
 
@@ -47,7 +47,7 @@ async function newContext(options = {}) {
   return browser.newContext({ baseURL: BASE_URL, viewport: { width: 1280, height: 800 }, deviceScaleFactor: 2, locale: 'ja-JP', timezoneId: 'Asia/Tokyo', ...options });
 }
 
-/** 表示中の通知（トースト）を待つ */
+/** Wait for a visible notification (toast) */
 async function toast(p, text) {
   await p.locator('.toast', { hasText: text }).first().waitFor();
 }
@@ -81,52 +81,52 @@ after(async () => {
   await browser?.close();
 });
 
-describe('公開側', () => {
-  test('トップページに公開記事とカテゴリが表示される', async () => {
+describe('public site', () => {
+  test('home page shows published posts and categories', async () => {
     await page.goto('/');
     const card = page.locator('.post-card', { hasText: 'Hello world!' });
     await card.waitFor();
     assert.match(await card.innerText(), /未分類/);
     assert.match(await page.locator('.category-list').innerText(), /未分類\s*1/);
     assert.equal(await page.title(), 'wp-like');
-    await shot('home', 'トップページ（公開側）', '公開中の記事の一覧。右はカテゴリのウィジェット（公開記事のあるカテゴリと件数）。');
+    await shot('home', 'Home page (public)', 'List of published posts. On the right, the category widget (categories with published posts and their counts).');
   });
 
-  test('記事のページ', async () => {
+  test('post page', async () => {
     await page.click('text=続きを読む');
     await page.waitForURL('**/posts/hello-world');
     await page.locator('h1.post-title', { hasText: 'Hello world!' }).waitFor();
     assert.equal(await page.title(), 'Hello world! | wp-like');
-    await shot('post', '記事のページ', 'スラッグの URL（/posts/hello-world）で記事を表示。本文の HTML は無害化してから表示する。');
+    await shot('post', 'Post page', 'Shows a post at its slug URL (/posts/hello-world). The content HTML is sanitized before display.');
   });
 
-  test('存在しない記事・ページ', async () => {
+  test('nonexistent post and page', async () => {
     await page.goto('/posts/no-such-post');
     await page.locator('h1', { hasText: '記事が見つかりません' }).waitFor();
     await page.goto('/no/such/page');
     await page.locator('h1', { hasText: 'ページが見つかりません' }).waitFor();
-    await shot('not-found', '404 ページ', 'ルートに一致しない URL。サーバーは /api 以外の GET に index.html を返し、Vue Router が 404 画面を出す。');
+    await shot('not-found', '404 page', 'A URL matching no route. The server returns index.html for GETs outside /api, and Vue Router shows the 404 screen.');
   });
 });
 
-describe('ログイン', () => {
-  test('未ログインで管理画面を開くとログイン画面に移る', async () => {
+describe('login', () => {
+  test('opening the admin without login redirects to the login screen', async () => {
     await page.goto('/admin/categories');
     await page.waitForURL(/\/login\?redirect=/);
     assert.equal(new URL(page.url()).searchParams.get('redirect'), '/admin/categories');
-    await shot('login', 'ログイン画面', '未ログインで管理画面を開くと、戻り先（redirect）付きでログイン画面に移る。');
+    await shot('login', 'Login screen', 'Opening the admin without logging in moves to the login screen with a return target (redirect).');
   });
 
-  test('パスワードが違うとエラーを表示する', async () => {
+  test('wrong password shows an error', async () => {
     await page.fill('input[name=login]', 'admin');
     await page.fill('input[name=password]', 'wrong-password');
     await page.click('button[type=submit]');
     await page.locator('.alert-error', { hasText: 'ログイン名またはパスワードが違います。' }).waitFor();
     assert.equal(await page.inputValue('input[name=password]'), '');
-    await shot('login-error', 'ログイン失敗', 'サーバーの 401 を日本語のメッセージで表示し、パスワード欄を空にする。');
+    await shot('login-error', 'Login failure', 'Shows the server 401 as a Japanese message and clears the password field.');
   });
 
-  test('ログインすると元の画面に戻る', async () => {
+  test('logging in returns to the original screen', async () => {
     await page.fill('input[name=password]', 'admin');
     await page.click('button[type=submit]');
     await page.waitForURL('**/admin/categories');
@@ -134,12 +134,12 @@ describe('ログイン', () => {
   });
 });
 
-describe('管理画面（admin）', () => {
-  test('カテゴリの入力チェックと作成', async () => {
+describe('admin screens (admin)', () => {
+  test('category validation and creation', async () => {
     await waitLoaded(page);
     await page.fill('input[name=name]', '技術');
     await page.click('button:has-text("追加")');
-    await page.locator('.field-error', { hasText: 'スラッグは' }).waitFor(); // 日本語の名前からはスラッグを作れない
+    await page.locator('.field-error', { hasText: 'スラッグは' }).waitFor(); // no slug can be generated from a Japanese name
     await page.fill('input[name=slug]', 'tech');
     await page.fill('textarea[name=description]', 'プログラミングと Web 開発の記事');
     await page.click('button:has-text("追加")');
@@ -147,7 +147,7 @@ describe('管理画面（admin）', () => {
     await page.locator('tr', { hasText: 'tech' }).waitFor();
 
     await page.fill('input[name=name]', 'Daily Life');
-    assert.equal(await page.inputValue('input[name=slug]'), 'daily-life'); // 英語の名前からは自動
+    assert.equal(await page.inputValue('input[name=slug]'), 'daily-life'); // generated automatically from an English name
     await page.click('button:has-text("追加")');
     await toast(page, 'カテゴリ「Daily Life」を作成しました。');
     await page.locator('tr', { hasText: 'daily-life' }).waitFor();
@@ -159,33 +159,33 @@ describe('管理画面（admin）', () => {
     await page.fill('input[name=name]', '');
     await page.fill('input[name=slug]', '');
     await page.locator('tr', { hasText: 'uncategorized' }).getByRole('button', { name: '編集' }).click();
-    assert.ok(await page.locator('input[name=slug]').isDisabled()); // 「未分類」のスラッグは変更できない
+    assert.ok(await page.locator('input[name=slug]').isDisabled()); // the slug of the uncategorized category cannot be changed
     assert.equal(await page.locator('tr', { hasText: 'uncategorized' }).getByRole('button', { name: '削除' }).count(), 0);
     await page.click('button:has-text("キャンセル")');
     await closeToasts(page);
     await page.locator('tr', { hasText: 'daily-life' }).getByRole('button', { name: '編集' }).click();
     assert.ok(!(await page.locator('input[name=slug]').isDisabled()));
-    await shot('categories', 'カテゴリ（admin）', '一覧の行の「編集」で左のフォームに読み込む。スラッグは英語の名前から自動で作る。重複などのエラーはフォームに表示。');
+    await shot('categories', 'Categories (admin)', 'Edit on a list row loads it into the form on the left. The slug is generated from an English name. Errors such as duplicates are shown in the form.');
     await page.click('button:has-text("キャンセル")');
   });
 
-  test('記事一覧', async () => {
+  test('post list', async () => {
     await page.click('.admin-menu >> text=記事');
     await page.waitForURL('**/admin/posts');
     await page.locator('td', { hasText: 'Hello world!' }).waitFor();
-    await shot('admin-posts', '記事一覧（admin）', '状態・カテゴリ・自分の記事・キーワードで絞り込める。条件は URL のクエリに入る。');
+    await shot('admin-posts', 'Post list (admin)', 'Filter by status, category, own posts and keyword. The filters are kept in the URL query.');
   });
 
-  test('新しい記事: 入力チェック', async () => {
+  test('new post: validation', async () => {
     await page.click('.page-header >> text=新規追加');
     await page.waitForURL('**/admin/posts/new');
     await page.click('button[type=submit]');
     await page.locator('.field-error', { hasText: 'タイトルを入力してください。' }).waitFor();
     await page.locator('.field-error', { hasText: 'スラッグは' }).waitFor();
-    await shot('post-new-invalid', '新しい記事: 入力チェック', 'タイトルとスラッグはクライアントでも検査する（サーバー・DB でも検査する）。');
+    await shot('post-new-invalid', 'New post: validation', 'Title and slug are validated on the client too (and also by the server and DB).');
   });
 
-  test('新しい記事: 作成して公開', async () => {
+  test('new post: create and publish', async () => {
     await page.fill('input[name=title]', 'Getting Started with wp-like');
     assert.equal(await page.inputValue('input[name=slug]'), 'getting-started-with-wp-like');
     await page.fill(
@@ -203,16 +203,16 @@ describe('管理画面（admin）', () => {
     await page.fill('textarea[name=excerpt]', 'Haskell・SQL Server・Vue 3 で作るブログの紹介。');
     await page.selectOption('select[name=status]', 'published');
     await page.check('label:has-text("技術") input');
-    await shot('post-new-filled', '新しい記事: 入力', 'タイトル（英数字）からスラッグを自動で作る。本文は HTML。右側で状態・公開日時・カテゴリを選ぶ。');
+    await shot('post-new-filled', 'New post: input', 'The slug is generated from an alphanumeric title. Content is HTML. Status, publish time and categories are chosen on the right.');
     await page.click('button[type=submit]');
     await page.waitForURL(/\/admin\/posts\/\d+$/);
     await toast(page, '記事を作成しました。');
     await page.locator('.meta-list', { hasText: '管理者' }).waitFor();
     await page.locator('a', { hasText: '記事を表示' }).waitFor();
-    await shot('post-edit-saved', '記事の編集（保存後）', '作成後は編集画面に移る。公開中の記事には「記事を表示」リンク、著者・作成・更新日時を表示。');
+    await shot('post-edit-saved', 'Post editor (after saving)', 'After creation, moves to the editor. A published post shows a view-post link, the author, and created/updated times.');
   });
 
-  test('スラッグの重複はサーバーのエラーを表示する', async () => {
+  test('duplicate slug shows the server error', async () => {
     await page.goto('/admin/posts/new');
     await page.fill('input[name=title]', '重複テスト');
     await page.fill('input[name=slug]', 'hello-world');
@@ -220,7 +220,7 @@ describe('管理画面（admin）', () => {
     await page.locator('.alert-error', { hasText: 'このスラッグはすでに使われています。' }).waitFor();
   });
 
-  test('下書きを作る（公開側には出ない）', async () => {
+  test('create a draft (not shown publicly)', async () => {
     await page.goto('/admin/posts/new');
     await page.fill('input[name=title]', '下書きの記事');
     await page.fill('input[name=slug]', 'draft-post');
@@ -230,7 +230,7 @@ describe('管理画面（admin）', () => {
     await toast(page, '記事を作成しました。');
   });
 
-  test('記事一覧の絞り込み', async () => {
+  test('post list filters', async () => {
     await page.goto('/admin/posts');
     await page.selectOption('select[name=status]', 'draft');
     await page.click('button:has-text("絞り込み")');
@@ -253,46 +253,46 @@ describe('管理画面（admin）', () => {
     await waitLoaded(page);
     assert.equal(await rows.count(), 3);
     await closeToasts(page);
-    await shot('admin-posts-3', '記事一覧（記事を追加した後）', '公開・下書きの記事が並ぶ。状態はバッジで表示。');
+    await shot('admin-posts-3', 'Post list (after adding posts)', 'Published and draft posts are listed. Status is shown as a badge.');
   });
 
-  test('公開側: 新しい記事とカテゴリ別の一覧', async () => {
+  test('public: new post and per-category list', async () => {
     const pub = await newPage(context);
     await pub.goto('/');
     await pub.locator('.post-card', { hasText: 'Getting Started with wp-like' }).waitFor();
     assert.equal(await pub.locator('.post-card', { hasText: '下書きの記事' }).count(), 0);
     assert.match(await pub.locator('.category-list').innerText(), /技術\s*1/);
-    assert.doesNotMatch(await pub.locator('.category-list').innerText(), /Daily Life/); // 公開記事がない
+    assert.doesNotMatch(await pub.locator('.category-list').innerText(), /Daily Life/); // has no published posts
 
     await pub.click('.category-list >> text=技術');
     await pub.waitForURL('**/category/tech');
     await pub.locator('.archive-title', { hasText: '技術' }).waitFor();
     await pub.locator('.post-card', { hasText: 'Getting Started with wp-like' }).waitFor();
     assert.equal(await pub.locator('.post-card').count(), 1);
-    await shot('category', 'カテゴリ別の記事一覧（公開側）', '/category/tech。カテゴリの名前と説明を見出しに出す。', pub);
+    await shot('category', 'Posts by category (public)', '/category/tech. The category name and description are shown in the heading.', pub);
 
     await pub.goto('/posts/draft-post');
     await pub.locator('h1', { hasText: '記事が見つかりません' }).waitFor();
     await pub.close();
   });
 
-  test('公開側: 本文の無害化（XSS 対策）', async () => {
+  test('public: content sanitization (XSS protection)', async () => {
     const pub = await newPage(context);
     await pub.goto('/posts/getting-started-with-wp-like');
     const content = pub.locator('.post-content');
     await content.locator('h2', { hasText: '特徴' }).waitFor();
-    await pub.waitForTimeout(300); // 画像の読み込み失敗（onerror）を待つ
+    await pub.waitForTimeout(300); // wait for the image load failure (onerror)
     assert.equal(await pub.evaluate(() => window.__xss), undefined);
     assert.equal(await content.locator('script').count(), 0);
     assert.equal(await content.locator('img').getAttribute('onerror'), null);
     assert.equal(await content.locator('a', { hasText: '危ないリンク' }).getAttribute('href'), null);
     assert.equal(await content.locator('a', { hasText: '安全なリンク' }).getAttribute('href'), 'https://example.com/');
     assert.equal(await content.locator('a', { hasText: '安全なリンク' }).getAttribute('rel'), 'noopener noreferrer nofollow');
-    await shot('post-sanitized', '記事のページ（無害化した本文）', 'script・onerror 属性・javascript: の URL を取り除いて表示する。見出し・リスト・引用などは残す。', pub);
+    await shot('post-sanitized', 'Post page (sanitized content)', 'script, onerror attributes and javascript: URLs are removed. Headings, lists, quotes etc. are kept.', pub);
     await pub.close();
   });
 
-  test('sanitizeHtml の単体テスト（ブラウザ内）', async () => {
+  test('sanitizeHtml unit tests (in the browser)', async () => {
     const result = await page.evaluate(async () => {
       const { sanitizeHtml, isSafeUrl } = await import('/js/sanitize.js');
       return {
@@ -312,7 +312,7 @@ describe('管理画面（admin）', () => {
     assert.equal(result.img, '<img alt="a">');
   });
 
-  test('ユーザーの作成', async () => {
+  test('create a user', async () => {
     await page.click('.admin-menu >> text=ユーザー');
     await page.waitForURL('**/admin/users');
     await page.click('.page-header >> text=新規追加');
@@ -329,14 +329,14 @@ describe('管理画面（admin）', () => {
     assert.equal(await page.inputValue('select[name=role]'), 'author');
     assert.ok(await page.locator('input[name=login_name]').isDisabled());
     await closeToasts(page);
-    await shot('user-edit', 'ユーザーの編集（admin）', '基本情報・パスワードの再設定・削除（記事の引き継ぎ先を選ぶ）。ログイン名は変更できない。');
+    await shot('user-edit', 'User editor (admin)', 'Basic info, password reset, and deletion (choosing who inherits the posts). The login name cannot be changed.');
 
     await page.goto('/admin/users');
     await page.locator('td.cell-title', { hasText: 'hanako' }).waitFor();
-    await shot('users', 'ユーザー一覧（admin）', '権限（管理者・編集者・投稿者）と有効・無効を表示。');
+    await shot('users', 'User list (admin)', 'Shows the role (admin, editor, author) and active/inactive.');
   });
 
-  test('最後の管理者は降格できない', async () => {
+  test('the last admin cannot be demoted', async () => {
     await page.click('text=admin');
     await page.waitForURL(/\/admin\/users\/1$/);
     await page.selectOption('select[name=role]', 'editor');
@@ -345,7 +345,7 @@ describe('管理画面（admin）', () => {
   });
 });
 
-describe('投稿者（author）', () => {
+describe('author', () => {
   let ctx;
   let p;
 
@@ -355,35 +355,35 @@ describe('投稿者（author）', () => {
   });
   after(async () => ctx.close());
 
-  test('メールアドレスでログインできる。ユーザー管理のメニューはない', async () => {
+  test('can log in with email address; no user management menu', async () => {
     await login(p, 'hanako@example.com', 'hanako-pass');
     await p.waitForURL('**/admin/posts');
     await p.locator('.admin-bar-name', { hasText: '山田 花子' }).waitFor();
     assert.equal(await p.locator('.admin-menu >> text=ユーザー').count(), 0);
   });
 
-  test('ほかの人の記事は閲覧のみ', async () => {
+  test('others\' posts are read-only', async () => {
     await waitLoaded(p);
     await p.click('text=Getting Started with wp-like');
     await p.locator('.alert-info', { hasText: '閲覧のみ' }).waitFor();
     assert.ok(await p.locator('input[name=title]').isDisabled());
     assert.equal(await p.locator('button[type=submit]').count(), 0);
-    await shot('author-readonly', '投稿者が他人の記事を開いたとき', '投稿者は自分の記事だけ編集できる（サーバーのストアドでも検査）。フォームは無効になり、保存ボタンは出ない。', p);
+    await shot('author-readonly', 'Author opening another user\'s post', 'Authors can edit only their own posts (also enforced by the server\'s stored procedures). The form is disabled and there is no save button.', p);
   });
 
-  test('ユーザー管理の画面は開けない', async () => {
+  test('cannot open the user management screen', async () => {
     await p.goto('/admin/users');
     await p.waitForURL('**/admin/posts');
     await toast(p, 'この画面を開く権限がありません。');
   });
 
-  test('カテゴリは閲覧のみ', async () => {
+  test('categories are read-only', async () => {
     await p.goto('/admin/categories');
     await p.locator('.alert-info', { hasText: '編集者と管理者だけ' }).waitFor();
     assert.equal(await p.locator('input[name=name]').count(), 0);
   });
 
-  test('自分の記事を作る（カテゴリなしなら未分類）', async () => {
+  test('create own post (uncategorized when no category)', async () => {
     await p.goto('/admin/posts/new');
     await p.fill('input[name=title]', 'はじめての投稿');
     assert.equal(await p.inputValue('input[name=slug]'), '');
@@ -395,7 +395,7 @@ describe('投稿者（author）', () => {
     assert.ok(await p.locator('label:has-text("未分類") input').isChecked());
   });
 
-  test('自分の記事だけに絞り込む', async () => {
+  test('filter to own posts only', async () => {
     await p.goto('/admin/posts');
     await p.check('input[name=mine]');
     await p.click('button:has-text("絞り込み")');
@@ -405,7 +405,7 @@ describe('投稿者（author）', () => {
     assert.match(await p.locator('tbody tr').first().innerText(), /はじめての投稿/);
   });
 
-  test('パスワードの変更', async () => {
+  test('change password', async () => {
     await p.click('.admin-menu >> text=プロフィール');
     await p.waitForURL('**/admin/profile');
     await p.fill('input[name=current_password]', 'hanako-pass');
@@ -413,7 +413,7 @@ describe('投稿者（author）', () => {
     await p.fill('input[name=confirm_password]', 'hanako-pass-3');
     await p.click('button:has-text("変更")');
     await p.locator('.alert-error', { hasText: '一致しません' }).waitFor();
-    await shot('profile', 'プロフィールとパスワードの変更', '確認用のパスワードが一致しないときはクライアントでエラーにする。', p);
+    await shot('profile', 'Profile and password change', 'The client reports an error when the confirmation password does not match.', p);
 
     await p.fill('input[name=current_password]', 'wrong-pass');
     await p.fill('input[name=confirm_password]', 'hanako-pass-2');
@@ -425,7 +425,7 @@ describe('投稿者（author）', () => {
     await toast(p, 'パスワードを変更しました。');
   });
 
-  test('ログアウト', async () => {
+  test('log out', async () => {
     await p.click('button:has-text("ログアウト")');
     await p.waitForURL('**/login');
     await login(p, 'hanako', 'hanako-pass-2');
@@ -434,7 +434,7 @@ describe('投稿者（author）', () => {
     await waitLoaded(p);
   });
 
-  test('セッションが切れたらログイン画面に戻る', async () => {
+  test('expired session returns to the login screen', async () => {
     await ctx.clearCookies();
     await p.click('.admin-menu >> text=カテゴリ');
     await p.waitForURL(/\/login\?redirect=/);
@@ -442,13 +442,13 @@ describe('投稿者（author）', () => {
   });
 });
 
-describe('狭い画面（スマートフォン）', () => {
-  test('公開側と管理画面のメニュー', async () => {
+describe('narrow screen (smartphone)', () => {
+  test('public site and admin menu', async () => {
     const ctx = await newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
     const p = await newPage(ctx);
     await p.goto('/');
     await p.locator('.post-card').first().waitFor();
-    await shot('mobile-home', 'スマートフォン: トップページ', '幅 390px。サイドバーは記事の下に回る。', p);
+    await shot('mobile-home', 'Smartphone: home page', 'Width 390px. The sidebar moves below the posts.', p);
 
     await login(p, 'admin', 'admin');
     await p.waitForURL('**/admin/posts');
@@ -456,20 +456,20 @@ describe('狭い画面（スマートフォン）', () => {
     assert.ok(!(await p.locator('.admin-menu').isVisible()));
     await p.click('.admin-menu-toggle');
     await p.locator('.admin-menu').waitFor({ state: 'visible' });
-    await shot('mobile-admin', 'スマートフォン: 管理画面のメニュー', '☰ でメニューを開く。表は横にスクロールできる。', p);
+    await shot('mobile-admin', 'Smartphone: admin menu', '☰ opens the menu. Tables scroll horizontally.', p);
     await ctx.close();
   });
 });
 
-describe('後片付け（admin）', () => {
-  test('記事を持つユーザーは引き継ぎ先なしでは削除できない', async () => {
+describe('cleanup (admin)', () => {
+  test('a user with posts cannot be deleted without a reassignee', async () => {
     await page.goto('/admin/users');
     await page.click('td.cell-title >> text=hanako');
     await page.click('button:has-text("このユーザーを削除")');
     await page.locator('.alert-error', { hasText: '記事の引き継ぎ先を選んでください。' }).waitFor();
   });
 
-  test('記事を引き継いでユーザーを削除する', async () => {
+  test('delete a user, reassigning posts', async () => {
     await page.selectOption('select[name=reassign_to]', { label: '管理者（admin）' });
     await page.click('button:has-text("このユーザーを削除")');
     await toast(page, 'ユーザー「山田 花子」を削除しました。');
@@ -478,7 +478,7 @@ describe('後片付け（admin）', () => {
     assert.equal(await page.locator('td.cell-title', { hasText: 'hanako' }).count(), 0);
   });
 
-  test('作った記事とカテゴリを削除する', async () => {
+  test('delete the created posts and categories', async () => {
     for (const title of ['はじめての投稿', '下書きの記事', 'Getting Started with wp-like']) {
       await page.goto('/admin/posts');
       await page.click(`text=${title}`);
@@ -498,7 +498,7 @@ describe('後片付け（admin）', () => {
     assert.equal(await page.locator('.post-card').count(), 1);
   });
 
-  test('ページでスクリプトのエラーが起きていない', () => {
+  test('no script errors occurred on the pages', () => {
     assert.deepEqual(pageErrors, []);
   });
 });

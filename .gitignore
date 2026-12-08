@@ -1,2 +1,2 @@
-# 生成物（client/tests/make-pdf.mjs で作るスクリーンショットの PDF など）
+# Generated files (such as the screenshot PDF made by client/tests/make-pdf.mjs)
 docs/*.pdf

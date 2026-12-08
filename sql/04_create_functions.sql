@@ -1,12 +1,12 @@
 /*
  * 04_create_functions.sql
- *   ユーザー定義関数の作成（CREATE OR ALTER なので何度でも実行可）
+ *   Creates user-defined functions (CREATE OR ALTER, so safe to run repeatedly).
  *
- *   fn_user_rows / fn_post_rows はストアドが返す「行の形」を一か所に定義するための
- *   インライン TVF。Haskell 側 (mssql-simple の FromRow) は列の順序で受け取るので、
- *   列の追加・並び替えはここだけで行い、Haskell 側のレコード定義と合わせること。
+ *   fn_user_rows / fn_post_rows are inline TVFs that define, in one place, the "row shape"
+ *   returned by the stored procedures. The Haskell side (mssql-simple FromRow) reads columns
+ *   by position, so add or reorder columns only here and keep the Haskell record definitions in sync.
  *
- *   sqlcmd 変数: DB_NAME
+ *   sqlcmd variables: DB_NAME
  */
 :on error exit
 SET NOCOUNT ON;
@@ -19,15 +19,15 @@ EXECUTE AS USER = N'app_owner';
 GO
 
 ------------------------------------------------------------------------------
--- 注意: スカラー関数は呼び出し時にスキーマ名が必須 (app.fn_x(...)) なので、
---       "app." を書かずに済むよう、判定系もすべてインライン TVF で定義し
---       (SELECT 列 FROM fn_x(...)) の形で使う。
+-- Note: scalar functions require the schema name when called (app.fn_x(...)), so to avoid
+--       writing "app.", predicate functions are also defined as inline TVFs and used
+--       in the form (SELECT col FROM fn_x(...)).
 ------------------------------------------------------------------------------
 
 ------------------------------------------------------------------------------
--- fn_is_valid_slug : スラッグが [a-z0-9-] のみで、先頭・末尾がハイフンでなく、
---                    ハイフンが連続しないとき is_valid = 1（常に 1 行）
---   例: IF (SELECT is_valid FROM fn_is_valid_slug(@slug)) = 0 THROW ...
+-- fn_is_valid_slug : is_valid = 1 when the slug contains only [a-z0-9-], does not start
+--                    or end with a hyphen, and has no consecutive hyphens (always 1 row)
+--   e.g.: IF (SELECT is_valid FROM fn_is_valid_slug(@slug)) = 0 THROW ...
 ------------------------------------------------------------------------------
 CREATE OR ALTER FUNCTION fn_is_valid_slug (@slug varchar(200))
 RETURNS TABLE
@@ -44,11 +44,11 @@ RETURN
 GO
 
 ------------------------------------------------------------------------------
--- fn_can_edit_post : ユーザーが記事を編集・削除できるとき can_edit = 1（常に 1 行）
---   admin / editor : すべての記事
---   author         : 自分の記事のみ
---   無効ユーザー    : 不可
---   例: IF (SELECT can_edit FROM fn_can_edit_post(@user_id, @post_id)) = 0 THROW ...
+-- fn_can_edit_post : can_edit = 1 when the user may edit/delete the post (always 1 row)
+--   admin / editor : all posts
+--   author         : own posts only
+--   inactive user  : not allowed
+--   e.g.: IF (SELECT can_edit FROM fn_can_edit_post(@user_id, @post_id)) = 0 THROW ...
 ------------------------------------------------------------------------------
 CREATE OR ALTER FUNCTION fn_can_edit_post (@user_id int, @post_id int)
 RETURNS TABLE
@@ -68,8 +68,8 @@ RETURN
 GO
 
 ------------------------------------------------------------------------------
--- fn_user_rows : ユーザー行（password_hash は含めない）
---   列順: user_id, login_name, email, display_name, role, is_active,
+-- fn_user_rows : user rows (password_hash is excluded)
+--   Column order: user_id, login_name, email, display_name, role, is_active,
 --         created_at, updated_at
 ------------------------------------------------------------------------------
 CREATE OR ALTER FUNCTION fn_user_rows ()
@@ -89,12 +89,12 @@ RETURN
 GO
 
 ------------------------------------------------------------------------------
--- fn_post_rows : 記事行（著者名・カテゴリ JSON 付き）
---   列順: post_id, author_id, author_display_name, title, slug, excerpt,
---         content, status, published_at, created_at, updated_at,
---         categories_json
+-- fn_post_rows : post rows (with author name and categories JSON)
+--   Column order: post_id, author_id, author_display_name, title, slug, excerpt,
+--                 content, status, published_at, created_at, updated_at,
+--                 categories_json
 --   categories_json : [{"category_id":1,"name":"未分類","slug":"uncategorized"}, ...]
---                     （カテゴリなしは "[]"。Haskell 側は aeson でデコードする）
+--                     (no categories gives "[]"; the Haskell side decodes it with aeson)
 ------------------------------------------------------------------------------
 CREATE OR ALTER FUNCTION fn_post_rows ()
 RETURNS TABLE

@@ -1,11 +1,11 @@
 cabal-version:      3.0
 name:               wp-like-core
 version:            0.1.0.0
-synopsis:           wp-like の共通部分（API・認証・JSON・Repo の型）
+synopsis:           Shared part of wp-like (API, authentication, JSON, Repo type)
 description:
-    DB のライブラリに依存しない部分。各バックエンド（../mssql-simple, ../hdbc, ../hrr,
-    ../persistent）が WpLike.Repo.Repo を実装し、WpLike.Server.runServer で起動する。
-    接続設定には mssql-simple の ConnectSettings を使う（4 つのライブラリで共通）。
+    The part independent of the DB library. Each backend (../mssql-simple, ../hdbc, ../hrr,
+    ../persistent) implements WpLike.Repo.Repo and starts with WpLike.Server.runServer.
+    Connection settings use mssql-simple's ConnectSettings (shared by all 4 libraries).
 license:            NONE
 build-type:         Simple
 

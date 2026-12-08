@@ -1,8 +1,8 @@
-// E2E テストで撮ったスクリーンショットを 1 つの PDF にまとめる
+// Combine the screenshots taken by the E2E tests into a single PDF
 //
-//   node tests/make-pdf.mjs <SCREENSHOT_DIR> <出力.pdf> [テスト結果のテキスト]
+//   node tests/make-pdf.mjs <SCREENSHOT_DIR> <output.pdf> [test result text]
 //
-// SCREENSHOT_DIR の manifest.json（e2e.test.mjs が書く）の順に、1 画面 1 ページで並べる。
+// Pages follow the order in SCREENSHOT_DIR/manifest.json (written by e2e.test.mjs), one screen per page.
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
@@ -59,8 +59,8 @@ const html = `<!DOCTYPE html>
   figure img { max-width: 100%; max-height: 100%; object-fit: contain; border: 1px solid #d0d7de; border-radius: 2mm; box-shadow: 0 1mm 3mm rgba(0,0,0,.08); }
 </style></head><body>
   <section class="cover">
-    <h1>wp-like — クライアント画面一覧</h1>
-    <p class="sub">E2E テスト（tests/e2e.test.mjs）の実行中に撮影 · ${esc(date)} · ${esc(manifest.baseUrl)}</p>
+    <h1>wp-like — Client screens</h1>
+    <p class="sub">Captured while running the E2E tests (tests/e2e.test.mjs) · ${esc(date)} · ${esc(manifest.baseUrl)}</p>
     ${summaryArg ? `<div class="summary">${esc(summaryArg)}</div>` : ''}
     <ol>${toc}</ol>
   </section>

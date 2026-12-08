@@ -1,14 +1,14 @@
--- | HRR（relational-query）のバックエンドの読み取り: 型付きのリレーションで組み立てる
+-- | Reads for the HRR (relational-query) backend: built from typed relations
 --
--- * "WpLike.Backend.HRR.Table" のテーブル定義から 'Relation' を組み立て、
---   'runQuery'' で実行する。結合・集計・ウィンドウ関数・部分問い合わせも HRR の演算子で書く。
--- * 利用者の入力した文字列（slug, 検索語）はプレースホルダーで渡す。HRR の文字列リテラル
---   （'value'）は N'...' にならず、日本語が nvarchar と正しく比べられないため。
---   リテラルにするのは数値と、ASCII の定数（状態など）だけ。
--- * ページ送り（OFFSET / FETCH）は 'relationalQuery'' の後置句で付ける。
+-- * Builds 'Relation's from the table definitions in "WpLike.Backend.HRR.Table" and
+--   runs them with 'runQuery''. Joins, aggregation, window functions and subqueries are also written with HRR operators.
+-- * User-supplied strings (slug, search terms) are passed as placeholders, because HRR string literals
+--   ('value') are not emitted as N'...', so Japanese text cannot be compared correctly with nvarchar.
+--   Only numbers and ASCII constants (such as statuses) are literals.
+-- * Pagination (OFFSET / FETCH) is added as a suffix clause of 'relationalQuery''.
 module WpLike.Backend.HRR.Read
   ( hrrReads
-    -- * 書き込みからも使う部品
+    -- * Building blocks also used by writes
   , sysUtcNow
   , bitTrue
   , userById
@@ -56,32 +56,32 @@ hrrReads =
     }
 
 ------------------------------------------------------------------------------
--- 共通の部品
+-- Common building blocks
 
--- | SYSUTCDATETIME()（HRR に関数がないので SQL の断片で書く）
+-- | SYSUTCDATETIME() (HRR has no such function, so it is written as a SQL fragment)
 sysUtcNow :: SqlContext c => Record c (Maybe LocalTime)
 sysUtcNow = unsafeProjectSql "SYSUTCDATETIME()"
 
--- | bit の 1（HRR の Bool のリテラルは (0=0) になり、bit の列と比べられないので SQL の断片で書く）
+-- | bit 1 (an HRR Bool literal becomes (0=0), which cannot be compared with a bit column, so it is written as a SQL fragment)
 bitTrue :: SqlContext c => Record c Bool
 bitTrue = unsafeProjectSql "1"
 
--- | 公開中: status が published で、公開日時が過去
+-- | Published: status is published and the publication time is in the past
 isPublished :: Record Flat Posts -> Predicate Flat
 isPublished p = p ! P.status' .=. value "published" `and'` p ! P.publishedAt' .<=. sysUtcNow
 
--- | 結果の総件数（COUNT(*) OVER ()。ページ送りの前の件数）
+-- | Total count of the result (COUNT(*) OVER (); the count before pagination)
 totalCount :: Record Flat a -> Record Flat Int32
 totalCount r = count r `over` pure ()
 
--- | ORDER BY のあとに付ける OFFSET n ROWS FETCH NEXT m ROWS ONLY
+-- | OFFSET n ROWS FETCH NEXT m ROWS ONLY, appended after ORDER BY
 pageSuffix :: Int -> Int -> [Keyword]
 pageSuffix offset limit = [OFFSET, int offset, ROWS, FETCH, NEXT, int limit, ROWS, ONLY]
   where
     int = fromString . show
 
 ------------------------------------------------------------------------------
--- ユーザー
+-- Users
 
 userById :: Relation Int32 Users
 userById = relation' $ placeholder $ \uid -> do
@@ -100,7 +100,7 @@ readUsers' c offset limit =
       pure (u >< totalCount (u ! U.userId'))
 
 ------------------------------------------------------------------------------
--- カテゴリ
+-- Categories
 
 categoryById :: Relation Int32 Categories
 categoryById = relation' $ placeholder $ \cid -> do
@@ -108,7 +108,7 @@ categoryById = relation' $ placeholder $ \cid -> do
   wheres $ c ! C.categoryId' .=. cid
   pure c
 
--- | カテゴリと記事数・公開中の記事数（LEFT JOIN と GROUP BY）
+-- | Categories with post counts and published post counts (LEFT JOIN and GROUP BY)
 categoryStats :: Relation () (Categories, (Int32, Int32))
 categoryStats = aggregateRelation $ do
   c <- query categories
@@ -126,9 +126,9 @@ categoryStats = aggregateRelation $ do
          )
 
 ------------------------------------------------------------------------------
--- 記事
+-- Posts
 
--- | 記事と著者の表示名
+-- | Posts with the author's display name
 type PostRow = (Posts, Text)
 
 postsWithAuthor :: QuerySimple (Record Flat Posts, Record Flat PostRow)
@@ -151,14 +151,14 @@ publishedPostBySlug = relation' $ placeholder $ \slug -> do
   wheres $ isPublished p
   pure row
 
--- | カテゴリ（id）の付いた記事の id（IN の部分問い合わせ）
+-- | IDs of posts with a given category (by id) (IN subquery)
 postIdsInCategory :: Int32 -> Relation () Int32
 postIdsInCategory cid = relation $ do
   pc <- query postCategories
   wheres $ pc ! PC.categoryId' .=. value cid
   pure (pc ! PC.postId')
 
--- | カテゴリ（slug）の付いた記事の id
+-- | IDs of posts with a given category (by slug)
 postIdsInCategorySlug :: Relation Text Int32
 postIdsInCategorySlug = relation' $ placeholder $ \slug -> do
   pc <- query postCategories
@@ -172,7 +172,7 @@ readPosts' c f offset limit =
   case T.strip <$> f.search of
     Just s
       | not (T.null s) ->
-          -- 検索語は LIKE のパターンにしてプレースホルダーで渡す（タイトル用と本文用の 2 つ）
+          -- The search term is turned into a LIKE pattern and passed as placeholders (two: one for the title, one for the body)
           let pat = likePattern s in page c (relation' (placeholder searched)) (pat, pat) offset limit
     _ -> page c (relation (filtered >>= ordered)) () offset limit
   where
@@ -196,7 +196,7 @@ readPosts' c f offset limit =
       wheres $ p ! P.title' `like'` (ph ! fst') `or'` p ! P.content' `like'` (ph ! snd')
       ordered (p, row)
 
--- | 部分一致の LIKE のパターン（SQL Server の LIKE で特別な % _ [ を [] で囲む）
+-- | LIKE pattern for substring match (wraps % _ [, which are special in SQL Server LIKE, in [])
 likePattern :: Text -> Text
 likePattern s = "%" <> T.concatMap esc s <> "%"
   where
@@ -218,7 +218,7 @@ readPublishedPosts' c categorySlug offset limit =
       desc $ p ! P.publishedAt'
       desc $ p ! P.postId'
       pure (row >< totalCount (p ! P.postId'))
-    -- 部分問い合わせのプレースホルダー（slug）が、そのまま外側のクエリのものになる
+    -- The subquery's placeholder (slug) becomes the outer query's placeholder as is
     inCategory = do
       (p, row) <- published
       (ph, ids) <- queryList' postIdsInCategorySlug
@@ -226,7 +226,7 @@ readPublishedPosts' c categorySlug offset limit =
       r <- ordered (p, row)
       pure (ph, r)
 
--- | 1 ページ分の記事（総件数の列つき）を読み、カテゴリを付ける
+-- | Read one page of posts (with the total count column) and attach categories
 page :: ToSql SqlValue p => Connection -> Relation p (PostRow, Int32) -> p -> Int -> Int -> IO ([Post], Int)
 page c rel params offset limit = do
   rows <- runQuery' c (relationalQuery' rel (pageSuffix offset limit)) params
@@ -237,7 +237,7 @@ page c rel params offset limit = do
 onePost :: Connection -> [PostRow] -> IO (Maybe Post)
 onePost c rows = listToMaybe <$> postsWithCategories c rows
 
--- | 記事に名前順のカテゴリを付ける（記事の数によらず 1 本の SELECT。post_id IN (...)）
+-- | Attach categories ordered by name to posts (a single SELECT regardless of the number of posts; post_id IN (...))
 postsWithCategories :: Connection -> [PostRow] -> IO [Post]
 postsWithCategories _ [] = pure []
 postsWithCategories c rows = do
@@ -256,7 +256,7 @@ postsWithCategories c rows = do
       pure (pc ! PC.postId' >< cat)
 
 ------------------------------------------------------------------------------
--- HRR のレコードからモデルへ
+-- From HRR records to the model
 
 utcTime :: LocalTime -> UTCTime
 utcTime = localTimeToUTC utc
@@ -319,6 +319,6 @@ toPost cats (p, authorName) =
     , categories = cats
     }
 
--- | 総件数の列（COUNT(*) OVER ()）の付いた行を、変換した行と総件数に分ける
+-- | Split rows with a total count column (COUNT(*) OVER ()) into converted rows and the total count
 withTotal :: (a -> b) -> [(a, Int32)] -> ([b], Int)
 withTotal conv rows = (map (conv . fst) rows, maybe 0 (fromIntegral . snd) (listToMaybe rows))

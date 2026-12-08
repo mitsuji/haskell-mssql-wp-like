@@ -1,11 +1,11 @@
 {-# LANGUAGE NoFieldSelectors #-}
 
--- | mssql-simple のバックエンド: 読み取りも書き込みも、すべてストアドプロシージャで行う
+-- | mssql-simple backend: all reads and writes go through stored procedures
 --
--- * ストアドは 'callProc' で呼び、結果セットを "WpLike.Backend.MssqlSimple.Rows" の
---   'Database.MSSQLServer.Query.FromRow' で受け取る（列の順序で対応づける）。
--- * 引数・結果の仕様は ../sql/README.md の「ストアドプロシージャ」を参照。
--- * 業務エラー (THROW 50001〜50005) は 'SqlError' として投げられる。
+-- * Stored procedures are called with 'callProc', and result sets are received via
+--   'Database.MSSQLServer.Query.FromRow' in "WpLike.Backend.MssqlSimple.Rows" (matched by column order).
+-- * For argument and result specifications, see "Stored procedures" in ../sql/README.md.
+-- * Business errors (THROW 50001-50005) are thrown as 'SqlError'.
 module WpLike.Backend.MssqlSimple
   ( newRepo
   ) where
@@ -59,7 +59,7 @@ newRepo config = do
       }
 
 ------------------------------------------------------------------------------
--- ユーザー
+-- Users
 
 userCreate :: Db -> UserCreateReq -> Text -> IO User
 userCreate db r passwordHash =
@@ -81,7 +81,7 @@ userUpdate db uid r =
     , "@is_active" =: r.isActive
     ]
 
--- | パスワードハッシュを更新する。そのユーザーのセッションはすべて削除される。
+-- | Update the password hash. All of the user's sessions are deleted.
 userSetPassword :: Db -> Int -> Text -> IO ()
 userSetPassword db uid passwordHash =
   procExec db "user_set_password" ["@user_id" =: uid, "@password_hash" =: passwordHash]
@@ -89,7 +89,7 @@ userSetPassword db uid passwordHash =
 userGet :: Db -> Int -> IO (Maybe User)
 userGet db uid = procMaybe db "user_get" ["@user_id" =: uid]
 
--- | ログイン名またはメールアドレスで検索し、パスワードハッシュと一緒に返す
+-- | Look up by login name or email address and return it together with the password hash
 userGetAuth :: Db -> Text -> IO (Maybe AuthUser)
 userGetAuth db login = procMaybe db "user_get_auth" ["@login" =: login]
 
@@ -97,22 +97,22 @@ userList :: Db -> Int -> Int -> IO ([User], Int)
 userList db offset limit =
   withTotals <$> procRows db "user_list" ["@offset" =: offset, "@limit" =: limit]
 
--- | 記事を持つユーザーを削除するときは、記事の引き継ぎ先が必要
+-- | Deleting a user who has posts requires someone to take over the posts
 userDelete :: Db -> Int -> Maybe Int -> IO ()
 userDelete db uid reassignTo =
   procExec db "user_delete" ["@user_id" =: uid, "@reassign_to_user_id" =: reassignTo]
 
 ------------------------------------------------------------------------------
--- セッション
+-- Sessions
 
--- | @sessionId@ はクッキーのトークンの SHA-256 (32 bytes)。有効期限を返す。
+-- | @sessionId@ is the SHA-256 (32 bytes) of the cookie token. Returns the expiration time.
 sessionCreate :: Db -> ByteString -> Int -> Int -> IO UTCTime
 sessionCreate db sessionId uid ttlMinutes =
   fromOnly
     <$> procOne db "session_create"
       ["@session_id" =: sessionId, "@user_id" =: uid, "@ttl_minutes" =: ttlMinutes]
 
--- | 有効なセッションのユーザー（期限切れ・無効ユーザーなら 'Nothing'）
+-- | The user of a valid session ('Nothing' if expired or the user is inactive)
 sessionGetUser :: Db -> ByteString -> IO (Maybe SessionUser)
 sessionGetUser db sessionId = procMaybe db "session_get_user" ["@session_id" =: sessionId]
 
@@ -120,7 +120,7 @@ sessionDelete :: Db -> ByteString -> IO ()
 sessionDelete db sessionId = procExec db "session_delete" ["@session_id" =: sessionId]
 
 ------------------------------------------------------------------------------
--- カテゴリ
+-- Categories
 
 categoryList :: Db -> IO [CategoryStats]
 categoryList db = procRows db "category_list" []
@@ -139,7 +139,7 @@ categoryDelete :: Db -> Int -> IO ()
 categoryDelete db cid = procExec db "category_delete" ["@category_id" =: cid]
 
 ------------------------------------------------------------------------------
--- 記事
+-- Posts
 
 postCreate :: Db -> Int -> PostReq -> IO Post
 postCreate db actor r = procOne db "post_create" (["@actor_user_id" =: actor] <> postParams r)
@@ -165,11 +165,11 @@ postParams r =
 postDelete :: Db -> Int -> Int -> IO ()
 postDelete db actor pid = procExec db "post_delete" ["@actor_user_id" =: actor, "@post_id" =: pid]
 
--- | 管理画面用。状態を問わない
+-- | For the admin screens. Any status
 postGet :: Db -> Int -> IO (Maybe Post)
 postGet db pid = procMaybe db "post_get" ["@post_id" =: pid]
 
--- | 公開側。公開中の記事だけ
+-- | Public side. Published posts only
 postGetPublished :: Db -> Text -> IO (Maybe Post)
 postGetPublished db slug = procMaybe db "post_get_published" ["@slug" =: slug]
 
@@ -193,7 +193,7 @@ postListPublished db categorySlug offset limit =
 
 ------------------------------------------------------------------------------
 
--- | 一覧の行と総件数に分ける（0 行なら総件数は 0）
+-- | Split into list rows and the total count (total count is 0 if there are no rows)
 withTotals :: [WithTotal a] -> ([a], Int)
 withTotals rows =
   ( [a | WithTotal a _ <- rows]

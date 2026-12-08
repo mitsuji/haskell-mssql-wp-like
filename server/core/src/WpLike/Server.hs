@@ -1,4 +1,4 @@
--- | サーバーの起動（各バックエンドの Main から呼ぶ）
+-- | Server startup (called from each backend's Main)
 module WpLike.Server
   ( runServer
   ) where
@@ -11,7 +11,7 @@ import WpLike.Config (Config (..), loadConfig)
 import WpLike.Repo (Repo (..))
 import System.IO (BufferMode (..), hSetBuffering, stdout)
 
--- | 設定を読み、バックエンドの 'Repo' を作って HTTP サーバーを起動する
+-- | Read the settings, build the backend's 'Repo' and start the HTTP server
 runServer :: (Config -> IO Repo) -> IO ()
 runServer newRepo = do
   hSetBuffering stdout LineBuffering

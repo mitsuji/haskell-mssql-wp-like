@@ -1,8 +1,8 @@
-// 表示用の変換（DOM を使わない純粋な関数。node:test で単体テストする）
+// Display formatting (pure functions without the DOM; unit-tested with node:test)
 
 const pad = (n) => String(n).padStart(2, '0');
 
-/** ISO 8601 の日時 → "2026/12/06 09:30"（ブラウザのタイムゾーン） */
+/** ISO 8601 datetime -> "2026/12/06 09:30" (browser time zone) */
 export function formatDateTime(iso) {
   if (!iso) return '';
   const d = new Date(iso);
@@ -10,12 +10,12 @@ export function formatDateTime(iso) {
   return `${d.getFullYear()}/${pad(d.getMonth() + 1)}/${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
 
-/** ISO 8601 の日時 → "2026/12/06" */
+/** ISO 8601 datetime -> "2026/12/06" */
 export function formatDate(iso) {
   return formatDateTime(iso).slice(0, 10);
 }
 
-/** ISO 8601 の日時 → <input type="datetime-local"> の値 "2026-12-06T09:30" */
+/** ISO 8601 datetime -> <input type="datetime-local"> value "2026-12-06T09:30" */
 export function toLocalInput(iso) {
   if (!iso) return '';
   const d = new Date(iso);
@@ -23,17 +23,17 @@ export function toLocalInput(iso) {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
 
-/** <input type="datetime-local"> の値 → ISO 8601 (UTC)。空なら null */
+/** <input type="datetime-local"> value -> ISO 8601 (UTC); null if empty */
 export function fromLocalInput(value) {
   if (!value) return null;
-  const d = new Date(value); // タイムゾーンなしの日時はローカル時刻として解釈される
+  const d = new Date(value); // A datetime without a time zone is parsed as local time
   return Number.isNaN(d.getTime()) ? null : d.toISOString();
 }
 
 /**
- * スラッグの候補を作る（英数字以外はハイフン）。DB の規則と同じく
- * [a-z0-9-]、先頭・末尾・連続のハイフンなし、200 文字まで。
- * 日本語だけのタイトルなら '' を返す（自分で入力してもらう）。
+ * Suggest a slug (non-alphanumerics become hyphens). Same rule as the DB:
+ * [a-z0-9-], no leading, trailing or consecutive hyphens, at most 200 characters.
+ * Returns '' for a Japanese-only title (the user enters one manually).
  */
 export function slugify(text) {
   return (text ?? '')
@@ -45,12 +45,12 @@ export function slugify(text) {
     .replace(/-+$/, '');
 }
 
-/** DB の fn_is_valid_slug と同じ判定 */
+/** Same check as the DB's fn_is_valid_slug */
 export function isValidSlug(slug) {
   return typeof slug === 'string' && slug.length > 0 && slug.length <= 200 && /^[a-z0-9]+(-[a-z0-9]+)*$/.test(slug);
 }
 
-/** HTML から本文のテキストを取り出して、先頭 length 文字にする（抜粋がない記事の一覧用） */
+/** Extract the text from HTML and truncate it to length characters (for listing posts without an excerpt) */
 export function plainExcerpt(html, length = 120) {
   const text = (html ?? '')
     .replace(/<(script|style)[\s\S]*?<\/\1>/gi, ' ')
@@ -69,18 +69,18 @@ export function plainExcerpt(html, length = 120) {
 export const statusLabels = { draft: '下書き', published: '公開', private: '非公開' };
 export const roleLabels = { admin: '管理者', editor: '編集者', author: '投稿者' };
 
-/** ページ数（1 以上） */
+/** Number of pages (at least 1) */
 export function pageCount(total, perPage) {
   return Math.max(1, Math.ceil(total / perPage));
 }
 
-/** ?page= の値 → 1 以上の整数 */
+/** ?page= value -> integer >= 1 */
 export function parsePage(value) {
   const n = Number.parseInt(value, 10);
   return Number.isFinite(n) && n >= 1 ? n : 1;
 }
 
-/** ログイン後の戻り先として安全か（同じサイト内のパスだけ） */
+/** Whether it is safe as the post-login redirect target (same-site paths only) */
 export function safeRedirect(value, fallback = '/admin') {
   return typeof value === 'string' && value.startsWith('/') && !value.startsWith('//') && !value.startsWith('/\\')
     ? value

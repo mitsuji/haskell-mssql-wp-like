@@ -1,13 +1,13 @@
 /*
  * 03_insert_data.sql
- *   初期データの投入（02_create_tables.sql の直後に実行する想定）
+ *   Inserts the initial data (intended to run right after 02_create_tables.sql).
  *
- *   - 管理者ユーザー admin（パスワードハッシュは sqlcmd 変数 ADMIN_PASSWORD_HASH）
- *     setup.sh の既定値はパスワード "admin" の bcrypt ハッシュ。運用前に必ず変更すること。
- *   - カテゴリ「未分類」
- *   - サンプル記事
+ *   - Administrator user admin (password hash from sqlcmd variable ADMIN_PASSWORD_HASH)
+ *     The setup.sh default is the bcrypt hash of password "admin". Always change it before production use.
+ *   - Category with slug "uncategorized"
+ *   - Sample post
  *
- *   sqlcmd 変数: DB_NAME, ADMIN_PASSWORD_HASH
+ *   sqlcmd variables: DB_NAME, ADMIN_PASSWORD_HASH
  */
 :on error exit
 SET NOCOUNT ON;

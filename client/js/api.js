@@ -1,7 +1,7 @@
-// サーバー API の呼び出し（fetch の薄いラッパー）
+// Server API calls (a thin wrapper around fetch)
 //
-// 失敗した応答は ApiError として投げる。サーバーのエラー本文は
-// { "error": "not_found", "message": "post not found." } の形。
+// Failed responses are thrown as ApiError. The server's error body has the form
+// { "error": "not_found", "message": "post not found." }.
 
 export class ApiError extends Error {
   constructor(status, code, message) {
@@ -14,12 +14,12 @@ export class ApiError extends Error {
 
 const errorListeners = [];
 
-/** API のエラーを横取りする（401 でログイン画面に戻す など） */
+/** Intercept API errors (e.g. return to the login screen on 401) */
 export function onApiError(listener) {
   errorListeners.push(listener);
 }
 
-/** クエリ文字列を作る。undefined / null / '' の値は送らない */
+/** Build a query string. undefined / null / '' values are omitted */
 export function buildQuery(query) {
   const params = new URLSearchParams();
   for (const [key, value] of Object.entries(query ?? {})) {
@@ -68,7 +68,7 @@ export const api = {
   del: (path, query) => request('DELETE', path, { query }),
 };
 
-/** 画面に出すエラーメッセージ（サーバーの英語メッセージを日本語にする） */
+/** Error message to show in the UI (translates the server's English messages into Japanese) */
 export function errorMessage(err) {
   if (!(err instanceof ApiError)) return '予期しないエラーが発生しました。';
   const known = {

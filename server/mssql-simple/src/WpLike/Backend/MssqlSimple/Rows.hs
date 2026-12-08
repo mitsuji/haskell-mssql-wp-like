@@ -1,12 +1,12 @@
 {-# OPTIONS_GHC -Wno-orphans #-}
 
--- | ストアドの結果の行を "WpLike.Model" の型で受け取る（mssql-simple の 'FromRow'）
+-- | Receive stored procedure result rows as "WpLike.Model" types (mssql-simple's 'FromRow')
 --
--- 'FromRow' は列の順序で受け取る。列の並びは ../sql/04_create_functions.sql の
--- fn_user_rows / fn_post_rows と ../sql/05_create_procedures.sql の結果セットに合わせる
--- （../sql/tests/01_test_util.sql の test_util.*_row と同じ並び）。
+-- 'FromRow' receives by column order. The column order matches fn_user_rows / fn_post_rows in
+-- ../sql/04_create_functions.sql and the result sets of ../sql/05_create_procedures.sql
+-- (same order as test_util.*_row in ../sql/tests/01_test_util.sql).
 --
--- "WpLike.Model" は DB のライブラリに依存しないので、インスタンスはここで定義する（orphan）。
+-- "WpLike.Model" is independent of the DB library, so the instances are defined here (orphans).
 module WpLike.Backend.MssqlSimple.Rows
   ( WithTotal (..)
   ) where
@@ -20,11 +20,11 @@ import Database.MSSQLServer.Query (FromField (..), FromRow (..), ToParam (..), f
 import Database.Tds.Message (RawBytes, TypeInfo)
 import WpLike.Model
 
--- | varchar の列を 'Text' で受け取る。
+-- | Receive a varchar column as 'Text'.
 --
--- mssql-simple は varchar を 'ByteString' でしか受け取れない（'Text' は nvarchar だけ）。
--- varchar の列（role, status, slug, password_hash）は CHECK 制約などで ASCII に限っているので、
--- UTF-8（ASCII の上位互換）としてデコードする。
+-- mssql-simple can receive varchar only as 'ByteString' ('Text' is for nvarchar only).
+-- The varchar columns (role, status, slug, password_hash) are restricted to ASCII by CHECK constraints etc., so
+-- they are decoded as UTF-8 (a superset of ASCII).
 newtype Varchar = Varchar Text
 
 instance FromField Varchar where
@@ -50,20 +50,20 @@ instance ToParam PostStatus where
   toParamValue = toParamValue . statusText
   nullParamValue _ = nullParamValue (Proxy :: Proxy Text)
 
--- | fn_user_rows の列
+-- | Columns of fn_user_rows
 instance FromRow User where
   fromRow =
     User <$> field <*> field <*> field <*> field <*> field <*> field <*> field <*> field
 
--- | user_get_auth の行（fn_user_rows の列 + password_hash (varchar)）
+-- | A user_get_auth row (fn_user_rows columns + password_hash (varchar))
 instance FromRow AuthUser where
   fromRow = AuthUser <$> fromRow <*> (decodeLatin1 <$> field)
 
--- | session_get_user の行（fn_user_rows の列 + expires_at）
+-- | A session_get_user row (fn_user_rows columns + expires_at)
 instance FromRow SessionUser where
   fromRow = SessionUser <$> fromRow <*> field
 
--- | categories_json 列（JSON 文字列）をデコードして受け取る
+-- | Decode the categories_json column (a JSON string) on receipt
 newtype CategoryRefs = CategoryRefs [CategoryRef]
 
 instance FromField CategoryRefs where
@@ -71,7 +71,7 @@ instance FromField CategoryRefs where
     t <- fromField ti rb :: Either String Text
     CategoryRefs <$> eitherDecodeStrict (encodeUtf8 t)
 
--- | fn_post_rows の列
+-- | Columns of fn_post_rows
 instance FromRow Post where
   fromRow = do
     postId <- field
@@ -88,7 +88,7 @@ instance FromRow Post where
     CategoryRefs categories <- field
     pure Post {..}
 
--- | category_create / category_update の行
+-- | A category_create / category_update row
 instance FromRow Category where
   fromRow = do
     categoryId <- field
@@ -99,7 +99,7 @@ instance FromRow Category where
     updatedAt <- field
     pure Category {..}
 
--- | category_list の行（記事数付き）
+-- | A category_list row (with post counts)
 instance FromRow CategoryStats where
   fromRow = do
     categoryId <- field
@@ -112,7 +112,7 @@ instance FromRow CategoryStats where
     publishedPostCount <- field
     pure CategoryStats {..}
 
--- | 一覧系ストアドの行（最後の列が total_count）
+-- | A row of a list stored procedure (the last column is total_count)
 data WithTotal a = WithTotal a Int
 
 instance FromRow a => FromRow (WithTotal a) where

@@ -4,11 +4,11 @@
 {-# LANGUAGE MultiParamTypeClasses #-}
 {-# LANGUAGE TemplateHaskell #-}
 
--- | テーブル app.post_categories
+-- | Table app.post_categories
 --
--- 列は手で書く（defineTableFromDB はコンパイル時に DB への接続が要るので使わない）。
--- 列の型は HDBC-mssql の値の型に合わせる: int → Int32, bit → Bool, datetime2 → LocalTime,
--- nvarchar / varchar → Text。
+-- Columns are written by hand (defineTableFromDB is not used because it needs a DB connection at compile time).
+-- Column types match HDBC-mssql value types: int -> Int32, bit -> Bool, datetime2 -> LocalTime,
+-- nvarchar / varchar -> Text.
 module WpLike.Backend.HRR.Table.PostCategories where
 
 import Data.Int (Int32)

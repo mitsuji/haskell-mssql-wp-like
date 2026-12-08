@@ -1,4 +1,4 @@
-// ログイン画面
+// Login screen
 import { reactive } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { errorMessage } from '../api.js';

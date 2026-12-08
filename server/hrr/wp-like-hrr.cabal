@@ -1,7 +1,7 @@
 cabal-version:      3.0
 name:               wp-like-hrr
 version:            0.1.0.0
-synopsis:           wp-like のバックエンド: HRR（relational-query-HDBC）+ HDBC-mssql
+synopsis:           wp-like backend: HRR (relational-query-HDBC) + HDBC-mssql
 license:            NONE
 build-type:         Simple
 
