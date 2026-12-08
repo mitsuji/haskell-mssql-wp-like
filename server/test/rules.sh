@@ -75,9 +75,9 @@ req admin PUT "/api/admin/users/$USER_A" "{\"email\":\" ${P}a2@example.com \",\"
 out "update (trims whitespace)" "$USER_FIELDS"
 req admin PUT "/api/admin/users/$USER_B" "{\"email\":\"${P}b@example.com\",\"display_name\":\"B\",\"role\":\"author\",\"is_active\":true}"
 out "admin can be demoted if another admin exists" "$USER_FIELDS"
-req admin PUT /api/admin/users/1 '{"email":"admin@example.com","display_name":"管理者","role":"editor","is_active":true}'
+req admin PUT /api/admin/users/1 '{"email":"admin@example.com","display_name":"Administrator","role":"editor","is_active":true}'
 out "last admin cannot be demoted"
-req admin PUT /api/admin/users/1 '{"email":"admin@example.com","display_name":"管理者","role":"admin","is_active":false}'
+req admin PUT /api/admin/users/1 '{"email":"admin@example.com","display_name":"Administrator","role":"admin","is_active":false}'
 out "last admin cannot be deactivated"
 req admin DELETE /api/admin/users/1
 out "last admin cannot be deleted"
@@ -128,9 +128,9 @@ out "duplicate slug on category update"
 req admin PUT "/api/admin/categories/$CAT_D" "{\"name\":\"${P}d2\",\"slug\":\"${P}d2\"}"
 out "update category" '{name, slug, description}'
 UNCAT=$(curl -s "$BASE_URL/api/categories" | jq '.[] | select(.slug == "uncategorized") | .category_id')
-req admin PUT "/api/admin/categories/$UNCAT" '{"name":"未分類","slug":"misc"}'
+req admin PUT "/api/admin/categories/$UNCAT" '{"name":"Uncategorized","slug":"misc"}'
 out "uncategorized slug cannot change"
-req admin PUT "/api/admin/categories/$UNCAT" '{"name":"未分類","slug":"uncategorized","description":"カテゴリが指定されていない記事"}'
+req admin PUT "/api/admin/categories/$UNCAT" '{"name":"Uncategorized","slug":"uncategorized","description":"Posts with no category"}'
 out "uncategorized name and description can change" '{name, slug}'
 req admin DELETE "/api/admin/categories/$UNCAT"
 out "uncategorized cannot be deleted"

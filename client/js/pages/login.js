@@ -16,7 +16,7 @@ export const LoginPage = {
 
     async function submit() {
       if (!form.login.trim() || !form.password) {
-        state.error = 'ログイン名とパスワードを入力してください。';
+        state.error = 'Enter your username and password.';
         return;
       }
       state.submitting = true;

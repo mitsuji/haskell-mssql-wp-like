@@ -18,7 +18,7 @@ if (!dir || !out) {
 
 const manifest = JSON.parse(readFileSync(join(dir, 'manifest.json'), 'utf8'));
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
-const date = new Date().toLocaleString('ja-JP', { timeZone: 'Asia/Tokyo' });
+const date = new Date().toLocaleString('en-US', { timeZone: 'Asia/Tokyo' });
 
 const toc = manifest.shots
   .map((s, i) => `<li><span class="no">${i + 1}</span>${esc(s.title)}</li>`)
@@ -39,7 +39,7 @@ const pages = manifest.shots
   .join('');
 
 const html = `<!DOCTYPE html>
-<html lang="ja"><head><meta charset="utf-8"><style>
+<html lang="en"><head><meta charset="utf-8"><style>
   @page { size: A4 landscape; margin: 12mm; }
   * { box-sizing: border-box; }
   body { margin: 0; font-family: 'IPAGothic', 'Noto Sans JP', sans-serif; color: #1f2328; }

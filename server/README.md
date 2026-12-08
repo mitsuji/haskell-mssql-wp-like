@@ -191,7 +191,7 @@ Post body (`POST` / `PUT /api/admin/posts`):
 }
 ```
 
-If `category_ids` is omitted, a new post gets "未分類" (Uncategorized) and an update leaves categories unchanged. `[]` resets it to "Uncategorized".
+If `category_ids` is omitted, a new post gets "Uncategorized" and an update leaves categories unchanged. `[]` resets it to "Uncategorized".
 
 List response:
 

@@ -38,7 +38,7 @@ duplicate name on category update: 409 conflict category name already exists.
 duplicate slug on category update: 409 conflict category slug already exists.
 update category: 200 {"name":"Rd2","slug":"Rd2","description":null}
 uncategorized slug cannot change: 409 conflict the slug of the default category cannot be changed.
-uncategorized name and description can change: 200 {"name":"未分類","slug":"uncategorized"}
+uncategorized name and description can change: 200 {"name":"Uncategorized","slug":"uncategorized"}
 uncategorized cannot be deleted: 409 conflict the default category cannot be deleted.
 delete nonexistent category: 404 not_found category not found.
 # Create posts
@@ -50,9 +50,9 @@ duplicate post slug: 409 conflict slug already exists.
 published without publish time uses now, duplicate categories collapse: 201 {"title":"Q","slug":"Rq","excerpt":"抜粋","content":" 本文 ","status":"published","published":true,"author":"A2","categories":["Rc","Rd2"]}
 draft keeps publish time, empty categories mean uncategorized: 201 {"title":"R","slug":"Rr","excerpt":null,"content":"","status":"draft","published":true,"author":"A2","categories":["uncategorized"],"published_at":"2030-01-01T00:00:00Z"}
 # Update posts
-admin's post: 201 "管理者"
+admin's post: 201 "Administrator"
 update nonexistent post: 404 not_found post not found.
-editor can edit others' posts: 200 {"title":"T","author":"管理者"}
+editor can edit others' posts: 200 {"title":"T","author":"Administrator"}
 make A an author: 200 "author"
 author cannot edit others' posts: 403 forbidden permission denied.
 duplicate slug on post update: 409 conflict slug already exists.

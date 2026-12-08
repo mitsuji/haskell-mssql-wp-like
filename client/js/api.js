@@ -40,7 +40,7 @@ async function request(method, path, { query, body } = {}) {
   try {
     res = await fetch(path + buildQuery(query), init);
   } catch {
-    throw new ApiError(0, 'network_error', 'サーバーに接続できません。');
+    throw new ApiError(0, 'network_error', 'Cannot connect to the server.');
   }
   if (res.status === 204) return null;
 
@@ -68,45 +68,46 @@ export const api = {
   del: (path, query) => request('DELETE', path, { query }),
 };
 
-/** Error message to show in the UI (translates the server's English messages into Japanese) */
+/** Error message to show in the UI (maps the server's terse English messages to friendlier wording) */
 export function errorMessage(err) {
-  if (!(err instanceof ApiError)) return '予期しないエラーが発生しました。';
+  if (!(err instanceof ApiError)) return 'An unexpected error occurred.';
   const known = {
-    'login or password is incorrect.': 'ログイン名またはパスワードが違います。',
-    'login required.': 'ログインしてください。',
-    'permission denied.': 'この操作の権限がありません。',
-    'current password is incorrect.': '現在のパスワードが違います。',
-    'slug already exists.': 'このスラッグはすでに使われています。',
-    'slug is invalid.': 'スラッグは英小文字・数字・ハイフンで入力してください（先頭・末尾・連続のハイフンは不可）。',
-    'category name already exists.': 'このカテゴリ名はすでに使われています。',
-    'category slug already exists.': 'このスラッグはすでに使われています。',
-    'title is required.': 'タイトルを入力してください。',
-    'name is required.': '名前を入力してください。',
-    'email is invalid.': 'メールアドレスの形式が正しくありません。',
-    'email already exists.': 'このメールアドレスはすでに使われています。',
-    'login_name already exists.': 'このログイン名はすでに使われています。',
-    'reassign_to_user_id must be a different user.': '記事の引き継ぎ先には別のユーザーを選んでください。',
-    'cannot demote or deactivate the last active admin.': '最後の管理者は降格・無効化できません。',
-    'the default category cannot be deleted.': '「未分類」カテゴリは削除できません。',
-    'the slug of the default category cannot be changed.': '「未分類」カテゴリのスラッグは変更できません。',
-    'cannot delete the last active admin.': '最後の管理者は削除できません。',
-    'user has posts. specify reassign_to_user_id.': 'このユーザーには記事があります。記事の引き継ぎ先を選んでください。',
+    'login or password is incorrect.': 'Incorrect username or password.',
+    'login required.': 'Please log in.',
+    'permission denied.': 'You do not have permission to do that.',
+    'current password is incorrect.': 'The current password is incorrect.',
+    'slug already exists.': 'This slug is already in use.',
+    'slug is invalid.':
+      'Slug may contain only lowercase letters, numbers and hyphens (no leading, trailing or consecutive hyphens).',
+    'category name already exists.': 'A category with this name already exists.',
+    'category slug already exists.': 'This slug is already in use.',
+    'title is required.': 'Title is required.',
+    'name is required.': 'Name is required.',
+    'email is invalid.': 'The email address is not valid.',
+    'email already exists.': 'This email address is already in use.',
+    'login_name already exists.': 'This username is already in use.',
+    'reassign_to_user_id must be a different user.': 'Choose a different user to reassign the posts to.',
+    'cannot demote or deactivate the last active admin.': 'The last administrator cannot be demoted or deactivated.',
+    'the default category cannot be deleted.': 'The "Uncategorized" category cannot be deleted.',
+    'the slug of the default category cannot be changed.': 'The slug of the "Uncategorized" category cannot be changed.',
+    'cannot delete the last active admin.': 'The last administrator cannot be deleted.',
+    'user has posts. specify reassign_to_user_id.': 'This user has posts. Choose a user to reassign them to.',
   };
   if (known[err.message]) return known[err.message];
   switch (err.code) {
     case 'network_error':
       return err.message;
     case 'not_found':
-      return '見つかりません。';
+      return 'Not found.';
     case 'conflict':
-      return `競合しています（${err.message}）`;
+      return `Conflict (${err.message})`;
     case 'bad_request':
-      return `入力内容を確認してください（${err.message}）`;
+      return `Please check your input (${err.message})`;
     case 'forbidden':
-      return 'この操作の権限がありません。';
+      return 'You do not have permission to do that.';
     case 'unauthorized':
-      return 'ログインしてください。';
+      return 'Please log in.';
     default:
-      return `エラーが発生しました（${err.message}）`;
+      return `An error occurred (${err.message})`;
   }
 }

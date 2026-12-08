@@ -29,7 +29,7 @@ BEGIN
     EXEC test_util.add_user N'other',    'author';
     EXEC test_util.add_user N'inactive', 'author', 0;
 
-    EXEC test_util.add_category N'未分類', 'uncategorized';
+    EXEC test_util.add_category N'Uncategorized', 'uncategorized';
     EXEC test_util.add_category N'技術',   'tech';
     EXEC test_util.add_category N'生活',   'life';
 END;
@@ -73,7 +73,7 @@ BEGIN
                             status varchar(20), published_at datetime2(3), categories_json nvarchar(max));
     INSERT INTO #expected VALUES
         (@author, N'name of author', N'はじめての記事', 'first-post', NULL, N'<p>本文</p>', 'draft', NULL,
-         CONCAT(N'[{"category_id":', @uncategorized, N',"name":"未分類","slug":"uncategorized"}]'));
+         CONCAT(N'[{"category_id":', @uncategorized, N',"name":"Uncategorized","slug":"uncategorized"}]'));
     EXEC tSQLt.AssertEqualsTable N'#expected', N'#actual';
 END;
 GO

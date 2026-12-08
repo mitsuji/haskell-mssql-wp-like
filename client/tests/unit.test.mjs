@@ -27,9 +27,9 @@ describe('slugify', () => {
     assert.equal(slugify('--a  &  b--'), 'a-b');
   });
   test('converts full-width alphanumerics to half-width', () => {
-    assert.equal(slugify('Ｖｕｅ３ 入門'), 'vue3');
+    assert.equal(slugify('Ｖｕｅ３ Ｂａｓｉｃｓ'), 'vue3-basics');
   });
-  test('returns an empty string for a Japanese-only title', () => {
+  test('returns an empty string for a non-ASCII (e.g. Japanese) title', () => {
     assert.equal(slugify('はじめての投稿'), '');
     assert.equal(slugify(null), '');
   });
@@ -45,7 +45,7 @@ describe('isValidSlug (same rule as the DB fn_is_valid_slug)', () => {
     for (const s of ['a', 'hello-world', 'post-2026', '123']) assert.ok(isValidSlug(s), s);
   });
   test('invalid', () => {
-    for (const s of ['', 'Hello', 'a_b', '-a', 'a-', 'a--b', 'あ', 'a b', 'a'.repeat(201), null]) {
+    for (const s of ['', 'Hello', 'a_b', '-a', 'a-', 'a--b', 'a b', 'é', 'a'.repeat(201), null]) {
       assert.ok(!isValidSlug(s), String(s));
     }
   });
@@ -53,8 +53,10 @@ describe('isValidSlug (same rule as the DB fn_is_valid_slug)', () => {
 
 describe('datetime', () => {
   test('formats ISO 8601 in local time', () => {
-    assert.equal(formatDateTime('2026-12-06T00:30:00Z'), '2026/12/06 09:30');
-    assert.equal(formatDate('2026-12-06T15:00:00Z'), '2026/12/07');
+    assert.equal(formatDateTime('2026-12-06T00:30:00Z'), 'Dec 6, 2026, 9:30 AM');
+    assert.equal(formatDateTime('2026-12-06T05:05:00Z'), 'Dec 6, 2026, 2:05 PM');
+    assert.equal(formatDate('2026-12-06T15:00:00Z'), 'Dec 7, 2026');
+    assert.equal(formatDate(null), '');
     assert.equal(formatDateTime(null), '');
     assert.equal(formatDateTime('invalid'), '');
   });
@@ -68,13 +70,13 @@ describe('datetime', () => {
 
 describe('plainExcerpt', () => {
   test('strips tags and collapses whitespace', () => {
-    assert.equal(plainExcerpt('<p>こんにちは</p>\n<p>世界&amp;<b>Vue</b></p>'), 'こんにちは 世界& Vue');
+    assert.equal(plainExcerpt('<p>Hello</p>\n<p>world&amp;<b>Vue</b></p>'), 'Hello world& Vue');
   });
   test('excludes script / style contents', () => {
-    assert.equal(plainExcerpt('<style>p{}</style><p>本文</p><script>alert(1)</script>'), '本文');
+    assert.equal(plainExcerpt('<style>p{}</style><p>Body</p><script>alert(1)</script>'), 'Body');
   });
   test('truncates long text and appends …', () => {
-    assert.equal(plainExcerpt('あいうえおかきくけこ', 5), 'あいうえお…');
+    assert.equal(plainExcerpt('abcdefghij', 5), 'abcde…');
   });
 });
 
@@ -107,12 +109,12 @@ describe('api', () => {
     assert.equal(buildQuery({}), '');
     assert.equal(buildQuery(undefined), '');
   });
-  test('errorMessage translates server messages into Japanese', () => {
+  test('errorMessage maps server messages to friendly English', () => {
     assert.equal(
       errorMessage(new ApiError(409, 'conflict', 'slug already exists.')),
-      'このスラッグはすでに使われています。',
+      'This slug is already in use.',
     );
-    assert.match(errorMessage(new ApiError(400, 'bad_request', 'something else.')), /入力内容を確認/);
-    assert.equal(errorMessage(new Error('x')), '予期しないエラーが発生しました。');
+    assert.match(errorMessage(new ApiError(400, 'bad_request', 'something else.')), /Please check your input \(something else\.\)/);
+    assert.equal(errorMessage(new Error('x')), 'An unexpected error occurred.');
   });
 });

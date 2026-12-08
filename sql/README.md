@@ -8,7 +8,7 @@ DB definitions for a WordPress-alternative blog. Starts with minimal user manage
 |---|---|---|
 | `01_create_users.sql` | Creates the DB (including snapshot settings), logins, users, roles, and schema `app` | Idempotent |
 | `02_create_tables.sql` | Creates tables (existing tables are dropped and recreated) and restricts read access for the web role | **Deletes data** |
-| `03_insert_data.sql` | Initial data (admin user, category "未分類" (Uncategorized), sample post) | Only right after 02 |
+| `03_insert_data.sql` | Initial data (admin user, category "Uncategorized", sample post) | Only right after 02 |
 | `04_create_functions.sql` | Functions (inline TVFs) | Idempotent (`CREATE OR ALTER`) |
 | `05_create_procedures.sql` | Stored procedures | Idempotent (`CREATE OR ALTER`) |
 | `setup.sh` | Runs the above in order with sqlcmd | |
@@ -172,7 +172,7 @@ users ─┬─< sessions
 - **users** — `role` is `admin` (full access) / `editor` (edit all posts, manage categories) / `author` (own posts only). `password_hash` is a PHC string such as bcrypt (hashing is done on the Haskell side).
 - **sessions** — `session_id` is the **SHA-256 (binary(32))** of the cookie's random token. The token itself is not stored.
 - **posts** — `status` is `draft` / `published` / `private`. Posts that are `published` and have `published_at <= now` are shown on the public site (a future date/time makes it a scheduled post). `slug` is `[a-z0-9-]`.
-- **categories** / **post_categories** — Flat (non-hierarchical) categories. A post with no category specified gets "未分類" (Uncategorized, `uncategorized`).
+- **categories** / **post_categories** — Flat (non-hierarchical) categories. A post with no category specified gets "Uncategorized" (`uncategorized`).
 
 All dates and times are UTC `datetime2(3)`.
 
@@ -195,7 +195,7 @@ The other backends (HDBC-mssql, HRR, persistent-mssql) SELECT tables directly an
 - Results are returned as zero or one result set (no output parameters or return values).
 - Row shapes are defined in one place, `fn_user_rows` / `fn_post_rows`. FromRow receives columns by position, so when changing columns, keep these and the Haskell records in sync.
 - List procedures add `total_count` (total count without paging) as the last column.
-- `categories_json` is a JSON string of the form `[{"category_id":1,"name":"未分類","slug":"uncategorized"}]` (decoded with aeson).
+- `categories_json` is a JSON string of the form `[{"category_id":1,"name":"Uncategorized","slug":"uncategorized"}]` (decoded with aeson).
 - The stored procedure argument `@category_ids` is a JSON array string `'[1,2]'`.
 
 ## Stored procedures

@@ -2,17 +2,29 @@
 
 const pad = (n) => String(n).padStart(2, '0');
 
-/** ISO 8601 datetime -> "2026/12/06 09:30" (browser time zone) */
-export function formatDateTime(iso) {
-  if (!iso) return '';
+function parseIso(iso) {
+  if (!iso) return null;
   const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return '';
-  return `${d.getFullYear()}/${pad(d.getMonth() + 1)}/${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  return Number.isNaN(d.getTime()) ? null : d;
 }
 
-/** ISO 8601 datetime -> "2026/12/06" */
+// Formatted per call (not cached) so the current time zone is always used
+const DATE_OPTIONS = { year: 'numeric', month: 'short', day: 'numeric' };
+const DATE_TIME_OPTIONS = { ...DATE_OPTIONS, hour: 'numeric', minute: '2-digit' };
+
+// Recent ICU versions put a narrow no-break space before AM/PM; normalize to a plain space
+const plainSpaces = (s) => s.replace(/[\u00a0\u202f]/g, ' ');
+
+/** ISO 8601 datetime -> "Dec 6, 2026, 9:30 AM" (browser time zone) */
+export function formatDateTime(iso) {
+  const d = parseIso(iso);
+  return d ? plainSpaces(d.toLocaleString('en-US', DATE_TIME_OPTIONS)) : '';
+}
+
+/** ISO 8601 datetime -> "Dec 6, 2026" (browser time zone) */
 export function formatDate(iso) {
-  return formatDateTime(iso).slice(0, 10);
+  const d = parseIso(iso);
+  return d ? plainSpaces(d.toLocaleDateString('en-US', DATE_OPTIONS)) : '';
 }
 
 /** ISO 8601 datetime -> <input type="datetime-local"> value "2026-12-06T09:30" */
@@ -33,7 +45,7 @@ export function fromLocalInput(value) {
 /**
  * Suggest a slug (non-alphanumerics become hyphens). Same rule as the DB:
  * [a-z0-9-], no leading, trailing or consecutive hyphens, at most 200 characters.
- * Returns '' for a Japanese-only title (the user enters one manually).
+ * Returns '' for a title with no ASCII letters or digits, e.g. Japanese (the user enters one manually).
  */
 export function slugify(text) {
   return (text ?? '')
@@ -66,8 +78,8 @@ export function plainExcerpt(html, length = 120) {
   return text.length > length ? `${text.slice(0, length)}…` : text;
 }
 
-export const statusLabels = { draft: '下書き', published: '公開', private: '非公開' };
-export const roleLabels = { admin: '管理者', editor: '編集者', author: '投稿者' };
+export const statusLabels = { draft: 'Draft', published: 'Published', private: 'Private' };
+export const roleLabels = { admin: 'Administrator', editor: 'Editor', author: 'Author' };
 
 /** Number of pages (at least 1) */
 export function pageCount(total, perPage) {

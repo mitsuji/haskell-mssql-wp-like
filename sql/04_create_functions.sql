@@ -93,7 +93,7 @@ GO
 --   Column order: post_id, author_id, author_display_name, title, slug, excerpt,
 --                 content, status, published_at, created_at, updated_at,
 --                 categories_json
---   categories_json : [{"category_id":1,"name":"未分類","slug":"uncategorized"}, ...]
+--   categories_json : [{"category_id":1,"name":"Uncategorized","slug":"uncategorized"}, ...]
 --                     (no categories gives "[]"; the Haskell side decodes it with aeson)
 ------------------------------------------------------------------------------
 CREATE OR ALTER FUNCTION fn_post_rows ()

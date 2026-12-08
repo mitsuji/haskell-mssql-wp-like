@@ -87,7 +87,7 @@ export const PostPage = {
       } catch (err) {
         if (err.status === 404) {
           state.notFound = true;
-          document.title = '記事が見つかりません | wp-like';
+          document.title = 'Post not found | wp-like';
         } else {
           state.error = errorMessage(err);
         }

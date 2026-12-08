@@ -94,7 +94,7 @@ check "invalid slug is 400" 400 '.error == "bad_request"'
 UNCAT_ID="$(curl -s "$BASE_URL/api/categories" | jq '.[] | select(.slug == "uncategorized") | .category_id')"
 req admin DELETE "/api/admin/categories/$UNCAT_ID"
 check "default (uncategorized) category cannot be deleted" 409 '.message == "the default category cannot be deleted."'
-req admin PUT "/api/admin/categories/$UNCAT_ID" '{"name":"未分類","slug":"misc"}'
+req admin PUT "/api/admin/categories/$UNCAT_ID" '{"name":"Uncategorized","slug":"misc"}'
 check "slug of the default category cannot be changed" 409 '.message == "the slug of the default category cannot be changed."'
 
 echo "# Posts (admin)"
@@ -141,7 +141,7 @@ check "private post is not visible publicly" 404
 echo "# User deletion and password change"
 req admin DELETE "/api/admin/users/$AUTHOR_ID"
 check "user with posts cannot be deleted without a reassignee" 409 '.error == "conflict"'
-req admin PUT /api/admin/users/1 '{"email":"admin@example.com","display_name":"管理者","role":"author","is_active":true}'
+req admin PUT /api/admin/users/1 '{"email":"admin@example.com","display_name":"Administrator","role":"author","is_active":true}'
 check "last admin cannot be demoted" 409
 req author PUT /api/auth/password '{"current_password":"wrong-pass","new_password":"author-pass-2"}'
 check "wrong current password is 400" 400

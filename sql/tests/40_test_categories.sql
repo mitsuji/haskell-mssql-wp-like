@@ -133,11 +133,11 @@ CREATE PROCEDURE test_categories.[test category_update rejects changing the slug
 AS
 BEGIN
     DECLARE @uncat int;
-    EXEC test_util.add_category N'未分類', 'uncategorized', @uncat OUTPUT;
+    EXEC test_util.add_category N'Uncategorized', 'uncategorized', @uncat OUTPUT;
 
     EXEC tSQLt.ExpectException @ExpectedErrorNumber = 50005;
     EXECUTE AS USER = N'app_reader';
-    EXEC app.category_update @uncat, N'未分類', 'misc';
+    EXEC app.category_update @uncat, N'Uncategorized', 'misc';
 END;
 GO
 
@@ -146,7 +146,7 @@ CREATE PROCEDURE test_categories.[test category_update allows renaming uncategor
 AS
 BEGIN
     DECLARE @uncat int, @actual test_util.category_row;
-    EXEC test_util.add_category N'未分類', 'uncategorized', @uncat OUTPUT;
+    EXEC test_util.add_category N'Uncategorized', 'uncategorized', @uncat OUTPUT;
 
     EXECUTE AS USER = N'app_reader';
     INSERT INTO @actual EXEC app.category_update @uncat, N'その他', 'uncategorized', N'説明';
@@ -225,7 +225,7 @@ CREATE PROCEDURE test_categories.[test category_delete rejects the uncategorized
 AS
 BEGIN
     DECLARE @uncat int;
-    EXEC test_util.add_category N'未分類', 'uncategorized', @uncat OUTPUT;
+    EXEC test_util.add_category N'Uncategorized', 'uncategorized', @uncat OUTPUT;
 
     EXEC tSQLt.ExpectException @ExpectedErrorNumber = 50005;
     EXECUTE AS USER = N'app_reader';

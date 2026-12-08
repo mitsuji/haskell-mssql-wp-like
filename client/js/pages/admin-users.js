@@ -66,14 +66,14 @@ export const AdminUserEditPage = {
           user.value = u;
           others.value = all.items.filter((x) => x.user_id !== u.user_id && x.is_active);
           Object.assign(form, { ...emptyForm(), ...u, password: '' });
-          document.title = `${u.display_name} の編集 | wp-like`;
+          document.title = `Edit ${u.display_name} | wp-like`;
         } else {
           user.value = null;
           Object.assign(form, emptyForm());
-          document.title = '新しいユーザー | wp-like';
+          document.title = 'Add New User | wp-like';
         }
       } catch (err) {
-        state.loadError = err.status === 404 ? 'ユーザーが見つかりません。' : errorMessage(err);
+        state.loadError = err.status === 404 ? 'User not found.' : errorMessage(err);
       } finally {
         state.loading = false;
       }
@@ -82,11 +82,11 @@ export const AdminUserEditPage = {
     watch(() => props.id, load, { immediate: true });
 
     function validate() {
-      errors.login_name = !isNew.value || form.login_name.trim() ? '' : 'ログイン名を入力してください。';
-      errors.email = /^[^\s@]+@[^\s@]+$/.test(form.email.trim()) ? '' : 'メールアドレスを入力してください。';
-      errors.display_name = form.display_name.trim() ? '' : '表示名を入力してください。';
+      errors.login_name = !isNew.value || form.login_name.trim() ? '' : 'Username is required.';
+      errors.email = /^[^\s@]+@[^\s@]+$/.test(form.email.trim()) ? '' : 'Enter a valid email address.';
+      errors.display_name = form.display_name.trim() ? '' : 'Display name is required.';
       errors.password =
-        !isNew.value || form.password.length >= MIN_PASSWORD ? '' : `パスワードは ${MIN_PASSWORD} 文字以上にしてください。`;
+        !isNew.value || form.password.length >= MIN_PASSWORD ? '' : `Password must be at least ${MIN_PASSWORD} characters.`;
       return !errors.login_name && !errors.email && !errors.display_name && !errors.password;
     }
 
@@ -103,7 +103,7 @@ export const AdminUserEditPage = {
             password: form.password,
             role: form.role,
           });
-          notify(`ユーザー「${created.display_name}」を作成しました。`);
+          notify(`User "${created.display_name}" created.`);
           await router.replace({ name: 'admin-user-edit', params: { id: String(created.user_id) } });
         } else {
           const saved = await api.put(`/api/admin/users/${props.id}`, {
@@ -115,7 +115,7 @@ export const AdminUserEditPage = {
           user.value = saved;
           Object.assign(form, { ...saved, password: '' });
           if (isSelf.value) setUser(saved);
-          notify('ユーザーを保存しました。');
+          notify('User saved.');
         }
       } catch (err) {
         state.error = errorMessage(err);
@@ -126,7 +126,7 @@ export const AdminUserEditPage = {
 
     async function resetPassword() {
       if (reset.password.length < MIN_PASSWORD) {
-        reset.error = `パスワードは ${MIN_PASSWORD} 文字以上にしてください。`;
+        reset.error = `Password must be at least ${MIN_PASSWORD} characters.`;
         return;
       }
       reset.saving = true;
@@ -134,7 +134,7 @@ export const AdminUserEditPage = {
       try {
         await api.put(`/api/admin/users/${props.id}/password`, { password: reset.password });
         reset.password = '';
-        notify('パスワードを再設定しました。このユーザーのログイン中のセッションは無効になりました。');
+        notify('Password reset. The user\'s active sessions have been logged out.');
       } catch (err) {
         reset.error = errorMessage(err);
       } finally {
@@ -143,11 +143,11 @@ export const AdminUserEditPage = {
     }
 
     async function remove() {
-      if (!window.confirm(`ユーザー「${user.value.display_name}」を削除しますか？ この操作は元に戻せません。`)) return;
+      if (!window.confirm(`Delete the user "${user.value.display_name}"? This cannot be undone.`)) return;
       removal.error = '';
       try {
         await api.del(`/api/admin/users/${props.id}`, { reassign_to: removal.reassignTo });
-        notify(`ユーザー「${user.value.display_name}」を削除しました。`);
+        notify(`User "${user.value.display_name}" deleted.`);
         await router.push({ name: 'admin-users' });
       } catch (err) {
         removal.error = errorMessage(err);
@@ -167,15 +167,15 @@ export const ProfilePage = {
 
     async function changePassword() {
       if (!form.current) {
-        state.error = '現在のパスワードを入力してください。';
+        state.error = 'Enter your current password.';
         return;
       }
       if (form.next.length < MIN_PASSWORD) {
-        state.error = `新しいパスワードは ${MIN_PASSWORD} 文字以上にしてください。`;
+        state.error = `New password must be at least ${MIN_PASSWORD} characters.`;
         return;
       }
       if (form.next !== form.confirm) {
-        state.error = '新しいパスワード（確認）が一致しません。';
+        state.error = 'The new passwords do not match.';
         return;
       }
       state.saving = true;
@@ -183,7 +183,7 @@ export const ProfilePage = {
       try {
         await api.put('/api/auth/password', { current_password: form.current, new_password: form.next });
         Object.assign(form, { current: '', next: '', confirm: '' });
-        notify('パスワードを変更しました。ほかの端末ではログアウトされました。');
+        notify('Password changed. You have been logged out on other devices.');
       } catch (err) {
         state.error = errorMessage(err);
       } finally {

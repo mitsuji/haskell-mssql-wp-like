@@ -19,7 +19,7 @@ export const AdminLayout = {
 
     async function doLogout() {
       await logout().catch(() => {});
-      notify('ログアウトしました。', 'info');
+      notify('You have been logged out.', 'info');
       await router.push({ name: 'login' });
     }
 
