@@ -6,9 +6,14 @@
 --   （@WHERE post_id IN (?, ?, ...)@）でまとめて読む。
 -- * 1 回の操作は 1 つのトランザクション（'withTransaction'）。
 -- * 業務エラー（ストアドの THROW）は HDBC の 'SqlError' で、番号は 'seNativeError'。
+--
+-- "WpLike.Backend.HRR" はこのモジュールの 'repoWith' で読み取り（'Reads'）を HRR のクエリに差し替え、
+-- 書き込みも HRR で書いたものに置き換える（セッションのストアドの呼び出しはそのまま使う）。
 module WpLike.Backend.HDBC
   ( newRepo
-  , hdbcRepo
+  , Reads (..)
+  , sqlReads
+  , repoWith
   , classify
   ) where
 
@@ -33,36 +38,60 @@ import WpLike.Model
 import WpLike.Repo (PostListFilter (..), Repo (..))
 
 newRepo :: Config -> IO Repo
-newRepo config = hdbcRepo <$> newDb config.db config.dbPoolSize
+newRepo config = repoWith "hdbc" sqlReads <$> newDb config.db config.dbPoolSize
+
+-- | 読み取り（テーブルへの SELECT）。書き込みのあとの読み直しにも使う
+data Reads = Reads
+  { readUser :: Connection -> Int -> IO (Maybe User)
+  , readUsers :: Connection -> Int -> Int -> IO ([User], Int)
+  , readCategories :: Connection -> IO [CategoryStats]
+  , readPost :: Connection -> Int -> IO (Maybe Post)
+  , readPublishedPost :: Connection -> Text -> IO (Maybe Post)
+  , readPosts :: Connection -> PostListFilter -> Int -> Int -> IO ([Post], Int)
+  , readPublishedPosts :: Connection -> Maybe Text -> Int -> Int -> IO ([Post], Int)
+  }
+
+-- | SQL 文を書いた読み取り
+sqlReads :: Reads
+sqlReads =
+  Reads
+    { readUser = userGet
+    , readUsers = userList
+    , readCategories = categoryList
+    , readPost = postGet
+    , readPublishedPost = postGetPublished
+    , readPosts = postList
+    , readPublishedPosts = postListPublished
+    }
 
 -- | 各関数を 1 つのトランザクションで実行する 'Repo'
-hdbcRepo :: Db -> Repo
-hdbcRepo db =
+repoWith :: Text -> Reads -> Db -> Repo
+repoWith name rd db =
   Repo
-    { backendName = "hdbc"
+    { backendName = name
     , ping = ping db
     , classifyError = classify
     , userCreate = \r h -> tx (\c -> userCreate c r h)
     , userUpdate = \i r -> tx (\c -> userUpdate c i r)
     , userSetPassword = \i h -> tx (\c -> userSetPassword c i h)
-    , userGet = \i -> tx (`userGet` i)
+    , userGet = \i -> tx (\c -> rd.readUser c i)
     , userGetAuth = \l -> tx (`userGetAuth` l)
-    , userList = \o l -> tx (\c -> userList c o l)
+    , userList = \o l -> tx (\c -> rd.readUsers c o l)
     , userDelete = \i r -> tx (\c -> userDelete c i r)
     , sessionCreate = \s u t -> tx (\c -> sessionCreate c s u t)
     , sessionGetUser = \s -> tx (`sessionGetUser` s)
     , sessionDelete = \s -> tx (`sessionDelete` s)
-    , categoryList = tx categoryList
+    , categoryList = tx rd.readCategories
     , categoryCreate = \r -> tx (`categoryCreate` r)
     , categoryUpdate = \i r -> tx (\c -> categoryUpdate c i r)
     , categoryDelete = \i -> tx (`categoryDelete` i)
-    , postCreate = \a r -> tx (\c -> postCreate c a r)
-    , postUpdate = \a i r -> tx (\c -> postUpdate c a i r)
+    , postCreate = \a r -> tx (\c -> postCreate rd c a r)
+    , postUpdate = \a i r -> tx (\c -> postUpdate rd c a i r)
     , postDelete = \a i -> tx (\c -> postDelete c a i)
-    , postGet = \i -> tx (`postGet` i)
-    , postGetPublished = \s -> tx (`postGetPublished` s)
-    , postList = \f o l -> tx (\c -> postList c f o l)
-    , postListPublished = \s o l -> tx (\c -> postListPublished c s o l)
+    , postGet = \i -> tx (\c -> rd.readPost c i)
+    , postGetPublished = \s -> tx (\c -> rd.readPublishedPost c s)
+    , postList = \f o l -> tx (\c -> rd.readPosts c f o l)
+    , postListPublished = \s o l -> tx (\c -> rd.readPublishedPosts c s o l)
     }
   where
     tx :: (Connection -> IO a) -> IO a
@@ -200,17 +229,17 @@ categoryDelete c cid = void (execProc c "category_delete" [("@category_id", toSq
 ------------------------------------------------------------------------------
 -- 記事
 
--- | ストアドが返す行の post_id で、作成・更新した記事を読み直す
-postCreate :: Connection -> Int -> PostReq -> IO Post
-postCreate c actor r = do
+-- | ストアドが返す行の post_id で、作成・更新した記事を（同じトランザクションで）読み直す
+postCreate :: Reads -> Connection -> Int -> PostReq -> IO Post
+postCreate rd c actor r = do
   rows <- execProc c "post_create" (("@actor_user_id", toSql actor) : postArgs r)
   pid <- one "post_create" (map (int . head) rows)
-  postGet c pid >>= one "post_get" . maybe [] pure
+  rd.readPost c pid >>= one "post_get" . maybe [] pure
 
-postUpdate :: Connection -> Int -> Int -> PostReq -> IO Post
-postUpdate c actor pid r = do
+postUpdate :: Reads -> Connection -> Int -> Int -> PostReq -> IO Post
+postUpdate rd c actor pid r = do
   _ <- execProc c "post_update" (("@actor_user_id", toSql actor) : ("@post_id", toSql pid) : postArgs r)
-  postGet c pid >>= one "post_get" . maybe [] pure
+  rd.readPost c pid >>= one "post_get" . maybe [] pure
 
 postArgs :: PostReq -> [(String, SqlValue)]
 postArgs r =
