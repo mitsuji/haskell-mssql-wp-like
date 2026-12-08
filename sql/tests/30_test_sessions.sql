@@ -180,6 +180,28 @@ BEGIN
 END;
 GO
 
+CREATE PROCEDURE test_sessions.[test session_delete_user removes only the sessions of the user]
+AS
+BEGIN
+    DECLARE @taro int, @hanako int;
+    EXEC test_util.add_user N'taro', @user_id = @taro OUTPUT;
+    EXEC test_util.add_user N'hanako', @user_id = @hanako OUTPUT;
+    INSERT INTO app.sessions (session_id, user_id, expires_at) VALUES
+        (0x01, @taro,   DATEADD(HOUR, 1, SYSUTCDATETIME())),
+        (0x02, @taro,   DATEADD(HOUR, 1, SYSUTCDATETIME())),
+        (0x03, @hanako, DATEADD(HOUR, 1, SYSUTCDATETIME()));
+
+    EXECUTE AS USER = N'app_reader';
+    EXEC app.session_delete_user @taro;
+    REVERT;
+
+    SELECT session_id INTO #actual FROM app.sessions;
+    CREATE TABLE #expected (session_id binary(32));
+    INSERT INTO #expected VALUES (0x03);
+    EXEC tSQLt.AssertEqualsTable N'#expected', N'#actual';
+END;
+GO
+
 CREATE PROCEDURE test_sessions.[test session_purge_expired removes only expired sessions]
 AS
 BEGIN

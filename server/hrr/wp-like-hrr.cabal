@@ -1,0 +1,57 @@
+cabal-version:      3.0
+name:               wp-like-hrr
+version:            0.1.0.0
+synopsis:           wp-like のバックエンド: HRR（relational-query-HDBC）+ HDBC-mssql
+license:            NONE
+build-type:         Simple
+
+common warnings
+    ghc-options: -Wall -Wcompat -Widentities -Wincomplete-uni-patterns
+                 -Wincomplete-record-updates -Wredundant-constraints
+
+common deps
+    default-language: GHC2021
+    default-extensions:
+        DerivingStrategies
+        DuplicateRecordFields
+        LambdaCase
+        OverloadedRecordDot
+        OverloadedStrings
+    build-depends:
+        base                  >= 4.17 && < 5,
+        wp-like-core
+
+library
+    import:           warnings, deps
+    hs-source-dirs:   src
+    exposed-modules:
+        WpLike.Backend.HRR
+        WpLike.Backend.HRR.Params
+        WpLike.Backend.HRR.Read
+        WpLike.Backend.HRR.Write
+        WpLike.Backend.HRR.Table.Categories
+        WpLike.Backend.HRR.Table.PostCategories
+        WpLike.Backend.HRR.Table.Posts
+        WpLike.Backend.HRR.Table.UserAccounts
+        WpLike.Backend.HRR.Table.Users
+    build-depends:
+        wp-like-hdbc,
+        HDBC                  >= 2.4  && < 2.5,
+        HDBC-mssql            >= 0.1  && < 0.2,
+        relational-query      >= 0.12 && < 0.13,
+        relational-query-HDBC >= 0.7.2 && < 0.8,
+        relational-schemas    >= 0.1.8 && < 0.2,
+        persistable-record    >= 0.6  && < 0.7,
+        sql-words             >= 0.1.6 && < 0.2,
+        containers            >= 0.6  && < 0.8,
+        template-haskell,
+        text                  >= 2.0  && < 2.2,
+        time                  >= 1.12 && < 1.15
+
+executable wp-like-server-hrr
+    import:           warnings, deps
+    hs-source-dirs:   app
+    main-is:          Main.hs
+    ghc-options:      -threaded -rtsopts -with-rtsopts=-N
+    build-depends:
+        wp-like-hrr

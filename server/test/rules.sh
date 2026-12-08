@@ -5,8 +5,8 @@
 #   使い方: BASE_URL=http://localhost:3000 test/rules.sh > out.txt
 #           diff test/rules.expected out.txt
 #
-#   ストアドで書き込む現在の実装の出力を test/rules.expected にしてあり、
-#   書き込みの実装を変えても同じ結果になることを確かめる。
+#   ストアドで書き込むバックエンド（mssql-simple）の出力を test/rules.expected にしてあり、
+#   テーブルへ直接書き込むバックエンド（hrr, persistent）が同じ結果になることを確かめる。
 #   出力には id や日時を含めない（データの有無や、値が同じかどうかだけを出す）。
 #
 #   前提: 初期データの admin / admin があり、admin がただ一人の有効な admin であること。

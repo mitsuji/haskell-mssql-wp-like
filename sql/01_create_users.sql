@@ -16,10 +16,18 @@
  *                 書き込みはストアド経由（所有権の連鎖）でのみ行う。
  *                 password_hash 列と sessions テーブルの直接参照は
  *                 02_create_tables.sql でテーブル作成後に DENY する。
- *   - $(APP_LOGIN) : Haskell サーバ (mssql-simple) が接続するログイン/ユーザー。
- *                 既定スキーマ app、app_web_role のメンバー。
+ *   - app_writer_role : テーブルへ直接書き込む Web アプリ用のデータベースロール
+ *                 （../server の hrr / persistent バックエンド）。app_web_role のメンバーなので
+ *                 その権限（SELECT, EXECUTE）と DENY をそのまま持ち、さらに users, categories,
+ *                 posts, post_categories の INSERT / UPDATE / DELETE を持つ（02_create_tables.sql
+ *                 でテーブル作成後に GRANT する）。sessions には書き込めない（ストアド経由）。
+ *   - $(APP_LOGIN) : Haskell サーバが接続するログイン/ユーザー（書き込みはストアド経由。
+ *                 mssql-simple / hdbc バックエンド）。既定スキーマ app、app_web_role のメンバー。
+ *   - $(WRITER_LOGIN) : テーブルへ直接書き込むバックエンド（hrr / persistent）が接続する
+ *                 ログイン/ユーザー。既定スキーマ app、app_writer_role のメンバー。
+ *                 WRITER_ENABLED = 1 のときだけ作る。
  *
- *   sqlcmd 変数: DB_NAME, APP_LOGIN, APP_PASSWORD
+ *   sqlcmd 変数: DB_NAME, APP_LOGIN, APP_PASSWORD, WRITER_ENABLED, WRITER_LOGIN, WRITER_PASSWORD
  *   sysadmin 相当の権限で実行すること。何度実行しても安全（冪等）。
  */
 :on error exit
@@ -68,6 +76,16 @@ IF SUSER_ID(N'$(APP_LOGIN)') IS NULL
 BEGIN
     CREATE LOGIN [$(APP_LOGIN)]
         WITH PASSWORD = N'$(APP_PASSWORD)',
+             DEFAULT_DATABASE = [$(DB_NAME)],
+             CHECK_POLICY = ON,
+             CHECK_EXPIRATION = OFF;
+END
+GO
+
+IF $(WRITER_ENABLED) = 1 AND SUSER_ID(N'$(WRITER_LOGIN)') IS NULL
+BEGIN
+    CREATE LOGIN [$(WRITER_LOGIN)]
+        WITH PASSWORD = N'$(WRITER_PASSWORD)',
              DEFAULT_DATABASE = [$(DB_NAME)],
              CHECK_POLICY = ON,
              CHECK_EXPIRATION = OFF;
@@ -133,6 +151,27 @@ GO
 ALTER ROLE app_web_role ADD MEMBER [$(APP_LOGIN)];
 -- 権限はロールで管理する（旧版で直接付与していた権限を外す）
 REVOKE EXECUTE ON SCHEMA::app FROM [$(APP_LOGIN)];
+GO
+
+-- 直接書き込み用ロール（app_web_role の権限 + テーブルの INSERT / UPDATE / DELETE）
+IF DATABASE_PRINCIPAL_ID(N'app_writer_role') IS NULL
+BEGIN
+    CREATE ROLE app_writer_role AUTHORIZATION dbo;
+END
+GO
+
+ALTER ROLE app_web_role ADD MEMBER app_writer_role;
+GO
+
+-- 直接書き込むバックエンドの接続用ユーザー
+IF $(WRITER_ENABLED) = 1
+BEGIN
+    IF USER_ID(N'$(WRITER_LOGIN)') IS NULL
+        CREATE USER [$(WRITER_LOGIN)] FOR LOGIN [$(WRITER_LOGIN)] WITH DEFAULT_SCHEMA = app;
+    ELSE
+        ALTER USER [$(WRITER_LOGIN)] WITH DEFAULT_SCHEMA = app;
+    ALTER ROLE app_writer_role ADD MEMBER [$(WRITER_LOGIN)];
+END
 GO
 
 PRINT N'01_create_users: done';

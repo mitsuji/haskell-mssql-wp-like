@@ -40,6 +40,7 @@ library
         WpLike.Error
         WpLike.Model
         WpLike.Repo
+        WpLike.Rules
         WpLike.Server
     build-depends:
         case-insensitive      >= 1.2  && < 1.3,

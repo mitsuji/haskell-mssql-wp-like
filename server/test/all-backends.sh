@@ -8,7 +8,8 @@
 #
 #   必要な環境変数:
 #     SQLCMDPASSWORD   sa のパスワード（../sql/setup.sh 用。SQLCMD_CONTAINER なども同様に渡る）
-#     APP_PASSWORD     Web 用ログインのパスワード（setup.sh が作る。サーバーの接続にも使う）
+#     APP_PASSWORD     Web 用ログインのパスワード（setup.sh が作る。mssql-simple / hdbc が接続に使う）
+#     WRITER_PASSWORD  直接書き込み用ログインのパスワード（setup.sh が作る。hrr / persistent が接続に使う）
 #   任意:
 #     PORT (既定 3000) / E2E=0 で E2E を省略 / LOG_DIR (既定: 一時ディレクトリ)
 #
@@ -18,13 +19,15 @@ cd "$(dirname "$0")/.."
 SERVER_DIR=$PWD
 : "${SQLCMDPASSWORD:?SQLCMDPASSWORD を設定してください}"
 : "${APP_PASSWORD:?APP_PASSWORD を設定してください}"
+: "${WRITER_PASSWORD:?WRITER_PASSWORD を設定してください}"
+export WRITER_PASSWORD
 PORT="${PORT:-3000}"
 BASE_URL="http://localhost:$PORT"
 LOG_DIR="${LOG_DIR:-$(mktemp -d)}"
 E2E="${E2E:-1}"
 
 backends=("$@")
-[ ${#backends[@]} -eq 0 ] && backends=(mssql-simple hdbc)
+[ ${#backends[@]} -eq 0 ] && backends=(mssql-simple hdbc hrr persistent)
 
 server_pid=
 stop_server() {
@@ -54,7 +57,11 @@ for backend in "${backends[@]}"; do
     continue
   fi
 
-  WP_LIKE_PORT=$PORT WP_LIKE_DB_PASSWORD=$APP_PASSWORD setsid ./run.sh "$backend" > "$log.server.log" 2>&1 &
+  case "$backend" in
+    hrr | persistent) password=$WRITER_PASSWORD ;;
+    *) password=$APP_PASSWORD ;;
+  esac
+  WP_LIKE_PORT=$PORT WP_LIKE_DB_PASSWORD=$password setsid ./run.sh "$backend" > "$log.server.log" 2>&1 &
   server_pid=$!
   if ! timeout 120 bash -c "until curl -sf $BASE_URL/api/health > /dev/null; do sleep 0.5; done"; then
     echo "  server: did not start ($log.server.log)"

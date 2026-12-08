@@ -21,6 +21,7 @@ common deps
         base                  >= 4.17 && < 5,
         wp-like-core
 
+-- ../hrr からも使う（接続プールとセッションのストアドの呼び出し）
 library
     import:           warnings, deps
     hs-source-dirs:   src

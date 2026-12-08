@@ -408,6 +408,20 @@ END;
 GO
 
 ------------------------------------------------------------------------------
+-- session_delete_user : ユーザーのすべてのセッションを削除する
+--   テーブルへ直接書き込むバックエンド（../server の hrr / persistent）が、パスワードの変更や
+--   ユーザーの無効化のときに使う（sessions は Web 用ロールから直接読み書きできないので）。
+------------------------------------------------------------------------------
+CREATE OR ALTER PROCEDURE session_delete_user
+    @user_id int
+AS
+BEGIN
+    SET NOCOUNT ON;
+    DELETE FROM sessions WHERE user_id = @user_id;
+END;
+GO
+
+------------------------------------------------------------------------------
 -- session_purge_expired : 期限切れセッションの一括削除（定期実行用）
 ------------------------------------------------------------------------------
 CREATE OR ALTER PROCEDURE session_purge_expired
