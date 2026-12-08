@@ -18,16 +18,14 @@ import Data.Maybe (fromMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Time (addUTCTime)
-import Database.MSSQLServer.Query (SqlError)
 import Network.HTTP.Types (methodGet, methodHead, status200, status201, status204, status403)
 import Network.Wai (Application, Middleware, Request (..), mapResponseHeaders, responseLBS)
 import Network.Wai.Middleware.Static (addBase, noDots, staticPolicy, (>->))
 import WpLike.Auth
 import WpLike.Config (Config (..))
-import WpLike.Db (Db, ping)
 import WpLike.Error
 import WpLike.Model
-import WpLike.Repo qualified as Repo
+import WpLike.Repo (PostListFilter (..), Repo (..))
 import System.Directory (doesDirectoryExist, doesFileExist)
 import System.FilePath ((</>))
 import System.IO (hPutStrLn, stderr)
@@ -60,7 +58,8 @@ import Web.Scotty.Cookie (getCookie, setCookie)
 
 data Env = Env
   { config :: Config
-  , db :: Db
+  , repo :: Repo
+    -- ^ DB アクセス（バックエンドごとの実装）
   }
 
 application :: Env -> IO Application
@@ -80,17 +79,17 @@ routes env hasStatic = do
   middleware checkOrigin
   when hasStatic $ middleware (staticPolicy (noDots >-> addBase env.config.staticDir))
   setMaxRequestBodySize 4096 -- KB
-  defaultHandler (Handler errorHandler)
+  defaultHandler (Handler (errorHandler env))
 
   get "/api/health" $ do
-    liftIO (ping env.db)
-    json (object ["status" .= ("ok" :: Text)])
+    liftIO env.repo.ping
+    json (object ["status" .= ("ok" :: Text), "backend" .= env.repo.backendName])
 
   -- 認証 -------------------------------------------------------------------
 
   post "/api/auth/login" $ do
     r <- jsonData :: ActionM LoginReq
-    found <- liftIO (Repo.userGetAuth env.db r.login)
+    found <- liftIO (env.repo.userGetAuth r.login)
     user <- case found of
       Just (AuthUser u hash) | u.isActive && verifyPassword r.password hash -> pure u
       Just _ -> loginFailed
@@ -102,7 +101,7 @@ routes env hasStatic = do
 
   post "/api/auth/logout" $ do
     session <- currentSession env
-    mapM_ (liftIO . Repo.sessionDelete env.db . fst) session
+    mapM_ (liftIO . env.repo.sessionDelete . fst) session
     clearSessionCookie env
     status status204
 
@@ -113,12 +112,12 @@ routes env hasStatic = do
     user <- requireUser env
     r <- jsonData :: ActionM ChangePasswordReq
     validatePassword r.newPassword
-    found <- liftIO (Repo.userGetAuth env.db user.loginName)
+    found <- liftIO (env.repo.userGetAuth user.loginName)
     case found of
       Just (AuthUser _ hash) | verifyPassword r.currentPassword hash -> pure ()
       _ -> throw (badRequest "current password is incorrect.")
     newHash <- liftIO (hashPassword r.newPassword)
-    liftIO (Repo.userSetPassword env.db user.userId newHash)
+    liftIO (env.repo.userSetPassword user.userId newHash)
     startSession env user
     status status204
 
@@ -127,14 +126,14 @@ routes env hasStatic = do
   get "/api/posts" $ do
     category <- queryParamMaybe "category"
     (page, perPage) <- paging 10
-    (items, total) <- liftIO (Repo.postListPublished env.db category ((page - 1) * perPage) perPage)
+    (items, total) <- liftIO (env.repo.postListPublished category ((page - 1) * perPage) perPage)
     json Page {items, total, page, perPage}
 
   get "/api/posts/:slug" $ do
     slug <- pathParam "slug"
-    liftIO (Repo.postGetPublished env.db slug) >>= orNotFound "post not found." >>= json
+    liftIO (env.repo.postGetPublished slug) >>= orNotFound "post not found." >>= json
 
-  get "/api/categories" $ liftIO (Repo.categoryList env.db) >>= json
+  get "/api/categories" $ liftIO (env.repo.categoryList) >>= json
 
   -- 管理画面: 記事（ログインユーザー。編集・削除の可否はストアドが判定する）
 
@@ -145,19 +144,19 @@ routes env hasStatic = do
     categoryId <- queryParamMaybe "category_id"
     search <- queryParamMaybe "search"
     (page, perPage) <- paging 20
-    let f = Repo.PostListFilter {status = st, authorId, categoryId, search}
-    (items, total) <- liftIO (Repo.postList env.db f ((page - 1) * perPage) perPage)
+    let f = PostListFilter {status = st, authorId, categoryId, search}
+    (items, total) <- liftIO (env.repo.postList f ((page - 1) * perPage) perPage)
     json Page {items, total, page, perPage}
 
   get "/api/admin/posts/:id" $ do
     _ <- requireUser env
     pid <- pathParam "id"
-    liftIO (Repo.postGet env.db pid) >>= orNotFound "post not found." >>= json
+    liftIO (env.repo.postGet pid) >>= orNotFound "post not found." >>= json
 
   post "/api/admin/posts" $ do
     user <- requireUser env
     r <- jsonData
-    created <- liftIO (Repo.postCreate env.db user.userId r)
+    created <- liftIO (env.repo.postCreate user.userId r)
     status status201
     json created
 
@@ -165,22 +164,22 @@ routes env hasStatic = do
     user <- requireUser env
     pid <- pathParam "id"
     r <- jsonData
-    liftIO (Repo.postUpdate env.db user.userId pid r) >>= json
+    liftIO (env.repo.postUpdate user.userId pid r) >>= json
 
   delete "/api/admin/posts/:id" $ do
     user <- requireUser env
     pid <- pathParam "id"
-    liftIO (Repo.postDelete env.db user.userId pid)
+    liftIO (env.repo.postDelete user.userId pid)
     status status204
 
   -- 管理画面: カテゴリ（参照はログインユーザー、変更は admin / editor）
 
-  get "/api/admin/categories" $ requireUser env >> liftIO (Repo.categoryList env.db) >>= json
+  get "/api/admin/categories" $ requireUser env >> liftIO (env.repo.categoryList) >>= json
 
   post "/api/admin/categories" $ do
     requireRole env [Admin, Editor]
     r <- jsonData
-    created <- liftIO (Repo.categoryCreate env.db r)
+    created <- liftIO (env.repo.categoryCreate r)
     status status201
     json created
 
@@ -188,12 +187,12 @@ routes env hasStatic = do
     requireRole env [Admin, Editor]
     cid <- pathParam "id"
     r <- jsonData
-    liftIO (Repo.categoryUpdate env.db cid r) >>= json
+    liftIO (env.repo.categoryUpdate cid r) >>= json
 
   delete "/api/admin/categories/:id" $ do
     requireRole env [Admin, Editor]
     cid <- pathParam "id"
-    liftIO (Repo.categoryDelete env.db cid)
+    liftIO (env.repo.categoryDelete cid)
     status status204
 
   -- 管理画面: ユーザー（admin のみ）
@@ -201,20 +200,20 @@ routes env hasStatic = do
   get "/api/admin/users" $ do
     requireRole env [Admin]
     (page, perPage) <- paging 20
-    (items, total) <- liftIO (Repo.userList env.db ((page - 1) * perPage) perPage)
+    (items, total) <- liftIO (env.repo.userList ((page - 1) * perPage) perPage)
     json Page {items, total, page, perPage}
 
   get "/api/admin/users/:id" $ do
     requireRole env [Admin]
     uid <- pathParam "id"
-    liftIO (Repo.userGet env.db uid) >>= orNotFound "user not found." >>= json
+    liftIO (env.repo.userGet uid) >>= orNotFound "user not found." >>= json
 
   post "/api/admin/users" $ do
     requireRole env [Admin]
     r <- jsonData :: ActionM UserCreateReq
     validatePassword r.password
     hash <- liftIO (hashPassword r.password)
-    created <- liftIO (Repo.userCreate env.db r hash)
+    created <- liftIO (env.repo.userCreate r hash)
     status status201
     json created
 
@@ -222,7 +221,7 @@ routes env hasStatic = do
     requireRole env [Admin]
     uid <- pathParam "id"
     r <- jsonData
-    liftIO (Repo.userUpdate env.db uid r) >>= json
+    liftIO (env.repo.userUpdate uid r) >>= json
 
   put "/api/admin/users/:id/password" $ do
     requireRole env [Admin]
@@ -230,7 +229,7 @@ routes env hasStatic = do
     r <- jsonData :: ActionM SetPasswordReq
     validatePassword r.password
     hash <- liftIO (hashPassword r.password)
-    liftIO (Repo.userSetPassword env.db uid hash)
+    liftIO (env.repo.userSetPassword uid hash)
     status status204
 
   -- 記事を持つユーザーは ?reassign_to=<user_id> で記事の引き継ぎ先を指定する
@@ -238,7 +237,7 @@ routes env hasStatic = do
     requireRole env [Admin]
     uid <- pathParam "id"
     reassignTo <- queryParamMaybe "reassign_to"
-    liftIO (Repo.userDelete env.db uid reassignTo)
+    liftIO (env.repo.userDelete uid reassignTo)
     status status204
 
   -- それ以外: /api は 404、ほかの GET はクライアント (Vue Router の history モード) の index.html
@@ -263,7 +262,7 @@ currentSession env = do
   token <- getCookie (T.pack (BC.unpack sessionCookieName))
   case token >>= sessionIdFromToken of
     Nothing -> pure Nothing
-    Just sid -> fmap (\(SessionUser u _) -> (sid, u)) <$> liftIO (Repo.sessionGetUser env.db sid)
+    Just sid -> fmap (\(SessionUser u _) -> (sid, u)) <$> liftIO (env.repo.sessionGetUser sid)
 
 requireUser :: Env -> ActionM User
 requireUser env = currentSession env >>= maybe (throw (unauthorized "login required.")) (pure . snd)
@@ -277,7 +276,7 @@ requireRole env roles = do
 startSession :: Env -> User -> ActionM ()
 startSession env user = do
   (token, sid) <- liftIO newSessionToken
-  expires <- liftIO (Repo.sessionCreate env.db sid user.userId env.config.sessionTtlMinutes)
+  expires <- liftIO (env.repo.sessionCreate sid user.userId env.config.sessionTtlMinutes)
   setCookie
     (baseCookie env)
       { setCookieValue = BC.pack (T.unpack token)
@@ -336,12 +335,10 @@ orNotFound msg = maybe (throw (notFound msg)) pure
 ------------------------------------------------------------------------------
 -- エラー
 
-errorHandler :: SomeException -> ActionM ()
-errorHandler e
+errorHandler :: Env -> SomeException -> ActionM ()
+errorHandler env e
   | Just a <- fromException e = respond a
-  | Just (s :: SqlError) <- fromException e = case fromSqlError s of
-      Just a -> respond a
-      Nothing -> unexpected
+  | Just a <- env.repo.classifyError e = respond a
   | Just (s :: ScottyException) <- fromException e = case s of
       MalformedJSON _ m -> respond (badRequest ("malformed JSON: " <> m))
       FailedToParseJSON _ m -> respond (badRequest ("invalid request body: " <> m))

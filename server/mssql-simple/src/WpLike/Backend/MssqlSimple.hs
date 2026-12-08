@@ -1,47 +1,62 @@
 {-# LANGUAGE NoFieldSelectors #-}
--- | ストアドプロシージャの呼び出し（1 ストアド 1 関数）
+
+-- | mssql-simple のバックエンド: 読み取りも書き込みも、すべてストアドプロシージャで行う
 --
--- 引数・結果の仕様は ../sql/README.md の「ストアドプロシージャ」を参照。
--- 業務エラー (THROW 50001〜50005) は 'Database.MSSQLServer.Query.SqlError' として投げられ、
--- API 層で HTTP の応答に変換される（'WpLike.Error.fromSqlError'）。
-module WpLike.Repo
-  ( -- * ユーザー
-    userCreate
-  , userUpdate
-  , userSetPassword
-  , userGet
-  , userGetAuth
-  , userList
-  , userDelete
-    -- * セッション
-  , sessionCreate
-  , sessionGetUser
-  , sessionDelete
-    -- * カテゴリ
-  , categoryList
-  , categoryCreate
-  , categoryUpdate
-  , categoryDelete
-    -- * 記事
-  , PostListFilter (..)
-  , postCreate
-  , postUpdate
-  , postDelete
-  , postGet
-  , postGetPublished
-  , postList
-  , postListPublished
+-- * ストアドは 'callProc' で呼び、結果セットを "WpLike.Backend.MssqlSimple.Rows" の
+--   'Database.MSSQLServer.Query.FromRow' で受け取る（列の順序で対応づける）。
+-- * 引数・結果の仕様は ../sql/README.md の「ストアドプロシージャ」を参照。
+-- * 業務エラー (THROW 50001〜50005) は 'SqlError' として投げられる。
+module WpLike.Backend.MssqlSimple
+  ( newRepo
   ) where
 
+import Control.Exception (fromException)
 import Data.Aeson (encode)
 import Data.ByteString (ByteString)
 import Data.ByteString.Lazy qualified as LB
 import Data.Text (Text)
 import Data.Text.Encoding (decodeUtf8)
 import Data.Time (UTCTime)
-import Database.MSSQLServer.Query (Only (..), Param, (=:))
-import WpLike.Db
+import Database.MSSQLServer.Query (Only (..), Param, SqlError (..), (=:))
+import WpLike.Backend.MssqlSimple.Db
+import WpLike.Backend.MssqlSimple.Rows
+import WpLike.Config (Config (..))
+import WpLike.Error (fromDbError)
 import WpLike.Model
+import WpLike.Repo (PostListFilter (..), Repo (..))
+
+newRepo :: Config -> IO Repo
+newRepo config = do
+  db <- newDb config.db config.dbPoolSize
+  pure
+    Repo
+      { backendName = "mssql-simple"
+      , ping = ping db
+      , classifyError = \e -> do
+          err :: SqlError <- fromException e
+          fromDbError err.sqlErrorNumber err.sqlErrorMessage
+      , userCreate = userCreate db
+      , userUpdate = userUpdate db
+      , userSetPassword = userSetPassword db
+      , userGet = userGet db
+      , userGetAuth = userGetAuth db
+      , userList = userList db
+      , userDelete = userDelete db
+      , sessionCreate = sessionCreate db
+      , sessionGetUser = sessionGetUser db
+      , sessionDelete = sessionDelete db
+      , categoryList = categoryList db
+      , categoryCreate = categoryCreate db
+      , categoryUpdate = categoryUpdate db
+      , categoryDelete = categoryDelete db
+      , postCreate = postCreate db
+      , postUpdate = postUpdate db
+      , postDelete = postDelete db
+      , postGet = postGet db
+      , postGetPublished = postGetPublished db
+      , postList = postList db
+      , postListPublished = postListPublished db
+      }
 
 ------------------------------------------------------------------------------
 -- ユーザー
@@ -125,14 +140,6 @@ categoryDelete db cid = procExec db "category_delete" ["@category_id" =: cid]
 
 ------------------------------------------------------------------------------
 -- 記事
-
--- | 管理画面の記事一覧の絞り込み（Nothing なら絞り込まない）
-data PostListFilter = PostListFilter
-  { status :: Maybe PostStatus
-  , authorId :: Maybe Int
-  , categoryId :: Maybe Int
-  , search :: Maybe Text
-  }
 
 postCreate :: Db -> Int -> PostReq -> IO Post
 postCreate db actor r = procOne db "post_create" (["@actor_user_id" =: actor] <> postParams r)

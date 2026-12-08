@@ -1,0 +1,48 @@
+cabal-version:      3.0
+name:               wp-like-hdbc
+version:            0.1.0.0
+synopsis:           wp-like のバックエンド: HDBC-mssql（SQL 文と ? のプレースホルダー）
+license:            NONE
+build-type:         Simple
+
+common warnings
+    ghc-options: -Wall -Wcompat -Widentities -Wincomplete-uni-patterns
+                 -Wincomplete-record-updates -Wredundant-constraints
+
+common deps
+    default-language: GHC2021
+    default-extensions:
+        DerivingStrategies
+        DuplicateRecordFields
+        LambdaCase
+        OverloadedRecordDot
+        OverloadedStrings
+    build-depends:
+        base                  >= 4.17 && < 5,
+        wp-like-core
+
+library
+    import:           warnings, deps
+    hs-source-dirs:   src
+    exposed-modules:
+        WpLike.Backend.HDBC
+        WpLike.Backend.HDBC.Convert
+        WpLike.Backend.HDBC.Db
+    build-depends:
+        HDBC                  >= 2.4  && < 2.5,
+        HDBC-mssql            >= 0.1  && < 0.2,
+        mssql-simple          >= 0.7.2 && < 0.8,
+        aeson                 >= 2.1  && < 2.3,
+        bytestring            >= 0.11 && < 0.13,
+        containers            >= 0.6  && < 0.8,
+        resource-pool         >= 0.4  && < 0.6,
+        text                  >= 2.0  && < 2.2,
+        time                  >= 1.12 && < 1.15
+
+executable wp-like-server-hdbc
+    import:           warnings, deps
+    hs-source-dirs:   app
+    main-is:          Main.hs
+    ghc-options:      -threaded -rtsopts -with-rtsopts=-N
+    build-depends:
+        wp-like-hdbc
