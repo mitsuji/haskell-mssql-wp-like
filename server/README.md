@@ -1,24 +1,41 @@
-# server — Haskell サーバー (Scotty + mssql-simple)
+# server — Haskell サーバー（Scotty + mssql-simple）
 
 ブログの JSON API と、クライアント (Vue) の静的ファイルを配信する。
+API・認証・ルーティングは共通（`core`）で、DB へのアクセスはバックエンドに分けている（いまは `mssql-simple/` だけ）。
 
-- Web フレームワーク: [Scotty](https://hackage.haskell.org/package/scotty)
-- DB 接続: [mssql-simple](https://hackage.haskell.org/package/mssql-simple)（純 Haskell の TDS 実装。TLS で暗号化）
-- DB へのアクセスはすべてストアドプロシージャ経由（`../sql/05_create_procedures.sql`）。
-  接続ユーザーの既定スキーマが `app` なので、ストアド名に `app.` は付けない。
+| ディレクトリ | ライブラリ | 読み取り | 書き込み |
+|---|---|---|---|
+| `mssql-simple/` | [mssql-simple](https://hackage.haskell.org/package/mssql-simple) | ストアド（`callProc`。行は `FromRow` で列の順に受け取る） | ストアド |
+
+方針:
+
+- **書き込みはすべてストアドプロシージャ**（`../sql/05_create_procedures.sql`）。接続ユーザー（`wp_like_web`）はテーブルに書き込めない（`app_web_role` は SELECT と EXECUTE だけ）。業務エラー（ストアドの THROW 50001〜50005）は HTTP のステータスに変換する。
+- **パスワードハッシュとセッションはストアドで読む**（`user_get_auth` / `session_get_user`）。`users.password_hash` 列と `sessions` テーブルは直接読めない（DENY）。
+- 読み取りもストアドで行う。
+- 接続ユーザーの既定スキーマが `app` なので、テーブル名・ストアド名に `app.` は付けない。
+- 1 回の操作（API の 1 リクエストの DB アクセス）は 1 つのトランザクション（`mssql-simple/` はストアド単位）。
 
 ## ビルドと起動
 
-GHC 9.4 以降と cabal が必要（GHC 9.4.7 で動作確認）。
+GHC 9.4 以降と cabal が必要（GHC 9.4.7 で動作確認）。バックエンドごとに別の cabal プロジェクトになっている。
 
 ```bash
 cd server
-cabal build
-WP_LIKE_DB_PASSWORD='...' \
-WP_LIKE_DB_TRUST_SERVER_CERTIFICATE=true \
-WP_LIKE_COOKIE_SECURE=false \
-cabal run wp-like-server
+WP_LIKE_DB_PASSWORD='...' ./run.sh mssql-simple
 ```
+
+`run.sh` はそのバックエンドのディレクトリで `cabal run wp-like-server-<バックエンド>` を実行する
+（初回はビルドする）。開発用に、`WP_LIKE_DB_TRUST_SERVER_CERTIFICATE` / `WP_LIKE_COOKIE_SECURE` を
+指定しなければ `true` / `false` にする。直接ビルド・起動するなら:
+
+```bash
+cd server/mssql-simple
+cabal build
+WP_LIKE_DB_PASSWORD='...' WP_LIKE_DB_TRUST_SERVER_CERTIFICATE=true WP_LIKE_COOKIE_SECURE=false \
+  cabal run wp-like-server-mssql-simple
+```
+
+`GET /api/health` の `backend` で、動いているバックエンドがわかる。
 
 ### 設定（環境変数）
 
@@ -31,21 +48,46 @@ cabal run wp-like-server
 | `WP_LIKE_DB_PASSWORD` | （必須） | 接続ユーザーのパスワード（`../sql` の `APP_PASSWORD`） |
 | `WP_LIKE_DB_TRUST_SERVER_CERTIFICATE` | `false` | サーバー証明書を検証しない。自己署名証明書の開発用サーバー（Docker など）だけ `true` |
 | `WP_LIKE_DB_POOL_SIZE` | `10` | 接続プールの最大数 |
-| `WP_LIKE_STATIC_DIR` | `../client` | クライアントの配置場所。なければ静的ファイルは配信しない |
+| `WP_LIKE_STATIC_DIR` | `../client`（なければ `../../client`） | クライアントの配置場所。なければ静的ファイルは配信しない |
 | `WP_LIKE_COOKIE_SECURE` | `true` | セッションクッキーに Secure を付ける。HTTPS で配信しない開発環境だけ `false` |
 | `WP_LIKE_SESSION_TTL_MINUTES` | `20160` | セッションの有効期間（分。既定は 14 日） |
 
-## モジュール
+## 構成
+
+```
+server/
+  core/          共通（パッケージ wp-like-core）: API、認証、設定、モデル、Repo（DB アクセスの関数の組）
+  mssql-simple/  バックエンド（wp-like-mssql-simple）
+  run.sh         バックエンドを選んで起動する
+  test/          スモークテスト、業務ルールのテスト
+```
+
+各バックエンドは `newRepo :: Config -> IO Repo` を用意し、`app/Main.hs` で `runServer newRepo` するだけ。
+`Repo`（`core/src/WpLike/Repo.hs`）は DB アクセスの関数のレコードで、API（`WpLike.Api`）はこれだけを使う。
+
+### core
 
 | モジュール | 内容 |
 |---|---|
 | `WpLike.Config` | 環境変数から設定を読む |
-| `WpLike.Db` | 接続プール（resource-pool）とストアドの呼び出し |
-| `WpLike.Model` | ストアドの結果の行（`FromRow`。列の順序で受け取る）と、API の JSON。varchar の列（role, status, slug, password_hash）は mssql-simple では `ByteString` でしか受け取れないので、ASCII として `Text` に直す |
-| `WpLike.Repo` | ストアドプロシージャの呼び出し（1 ストアド 1 関数） |
+| `WpLike.Model` | API の JSON（ユーザー、記事、カテゴリ、リクエスト）。DB には依存しない |
+| `WpLike.Repo` | DB アクセスの関数の組（`Repo`）。バックエンドの名前と、例外を API のエラーに変換する関数（`classifyError`）も持つ |
 | `WpLike.Auth` | パスワード（bcrypt）とセッショントークン |
 | `WpLike.Error` | API のエラーと、ストアドのエラー番号から HTTP ステータスへの変換 |
 | `WpLike.Api` | ルーティング、認証、ミドルウェア |
+| `WpLike.Server` | 設定を読み、`Repo` を作ってサーバーを起動する |
+
+### バックエンド
+
+| モジュール | 内容 |
+|---|---|
+| `WpLike.Backend.MssqlSimple` | ストアドの呼び出し（1 ストアド 1 関数） |
+| `WpLike.Backend.MssqlSimple.Db` | 接続プール（resource-pool）とストアドの呼び出し |
+| `WpLike.Backend.MssqlSimple.Rows` | ストアドの結果の行（`FromRow`）。varchar の列は mssql-simple では `ByteString` でしか受け取れないので `Text` に直す |
+
+### ライブラリごとの注意
+
+- **mssql-simple**: varchar の列は `ByteString` でしか受け取れない（`Text` は nvarchar だけ）。
 
 ## API
 
@@ -58,7 +100,7 @@ cabal run wp-like-server
 | GET | `/api/posts?category=&page=&per_page=` | 公開中の記事の一覧（公開日時の新しい順。`per_page` 既定 10） |
 | GET | `/api/posts/:slug` | 公開中の記事 |
 | GET | `/api/categories` | カテゴリ一覧（`post_count`, `published_post_count` 付き） |
-| GET | `/api/health` | DB に接続できれば `{"status":"ok"}` |
+| GET | `/api/health` | DB に接続できれば `{"status":"ok","backend":"<バックエンド>"}` |
 
 ### 認証
 
@@ -133,7 +175,9 @@ cabal run wp-like-server
 - 状態を変えるリクエストは、`Origin` ヘッダーがあれば `Host` と一致することを要求する（CSRF 対策）。
 - 記事の編集権限はストアド（DB 側）でも検査している。
 
-## スモークテスト
+## テスト
+
+### スモークテスト
 
 起動中のサーバーに、API の一通りのシナリオを curl で流す。`../sql/setup.sh` で作り直した直後の DB に対して実行する（データを追加・変更する）。
 
@@ -141,12 +185,12 @@ cabal run wp-like-server
 BASE_URL=http://localhost:3000 test/smoke.sh
 ```
 
-## 業務ルールのテスト
+### 業務ルール
 
-`test/rules.sh` は、ストアドが持っている業務ルール（重複、最後の admin、記事のあるユーザーの削除と引き継ぎ、
+`test/rules.sh` は、ストアドが持っていた業務ルール（重複、最後の admin、記事のあるユーザーの削除と引き継ぎ、
 既定カテゴリの保護、記事の編集権限、公開日時の決め方、無効化・パスワード再設定でのセッションの削除など）を API で試し、
-結果（ステータス、エラー、選んだ項目）を 1 行ずつ出力する。`test/rules.expected` はその出力で、
-書き込みの実装を変えても同じ動きになっていることを確かめるのに使う。スモークテストと同じく、作り直した直後の DB に対して実行する（curl と jq が要る）。
+結果（ステータス、エラー、選んだ項目）を 1 行ずつ出力する。`test/rules.expected` はストアドで書き込む `mssql-simple` の出力で、
+ほかのバックエンドの出力がこれと一致することで、ストアドと同じ動きになっていることを確かめる。
 
 ```bash
 BASE_URL=http://localhost:3000 test/rules.sh | diff test/rules.expected -

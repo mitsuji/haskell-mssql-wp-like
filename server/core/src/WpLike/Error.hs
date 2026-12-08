@@ -10,13 +10,12 @@ module WpLike.Error
   , notFound
   , conflict
   , internalError
-  , fromSqlError
+  , fromDbError
   ) where
 
 import Control.Exception (Exception)
 import Data.Aeson (ToJSON (..), object, (.=))
 import Data.Text (Text)
-import Database.MSSQLServer.Query (SqlError (..))
 import Network.HTTP.Types
   ( Status
   , status400
@@ -47,10 +46,14 @@ notFound = ApiError status404 "not_found"
 conflict = ApiError status409 "conflict"
 internalError = ApiError status500 "internal_error"
 
--- | ストアドが THROW したエラー番号（../sql/05_create_procedures.sql の規約）を変換する。
+-- | SQL Server のエラー番号とメッセージを API のエラーにする。
+--
+-- 50001〜50005 はストアドが THROW する業務エラー（../sql/05_create_procedures.sql の規約）。
 -- 規約外の番号は 'Nothing'（サーバー内部のエラーとして扱う）。
-fromSqlError :: SqlError -> Maybe ApiError
-fromSqlError e = case e.sqlErrorNumber of
+-- 例外の型は DB のライブラリごとに違うので、番号とメッセージを取り出すのは各バックエンド
+-- （'WpLike.Repo.Repo' の classifyError）。
+fromDbError :: Int -> Text -> Maybe ApiError
+fromDbError number msg = case number of
   50001 -> Just (badRequest msg)
   50002 -> Just (conflict msg)
   50003 -> Just (notFound msg)
@@ -60,5 +63,3 @@ fromSqlError e = case e.sqlErrorNumber of
   2627 -> Just (conflict "already exists.")
   2601 -> Just (conflict "already exists.")
   _ -> Nothing
-  where
-    msg = e.sqlErrorMessage

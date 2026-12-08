@@ -5,6 +5,7 @@ module WpLike.Config
   , loadConfig
   ) where
 
+import Control.Monad (filterM)
 import Data.Char (toLower)
 import Data.Maybe (fromMaybe)
 import Database.MSSQLServer.Connection
@@ -12,6 +13,7 @@ import Database.MSSQLServer.Connection
   , ConnectSettings (..)
   , defaultConnectSettings
   )
+import System.Directory (doesDirectoryExist)
 import System.Environment (lookupEnv)
 import Text.Read (readMaybe)
 
@@ -23,7 +25,8 @@ data Config = Config
   , dbPoolSize :: Int
     -- ^ WP_LIKE_DB_POOL_SIZE (既定 10)
   , staticDir :: FilePath
-    -- ^ WP_LIKE_STATIC_DIR (既定 ../client)。クライアント (Vue) の配置場所
+    -- ^ WP_LIKE_STATIC_DIR。クライアント (Vue) の配置場所。
+    -- 既定は ../client と ../../client のうち、あるほう（server/ と server/<バックエンド>/ のどちらで起動してもよい）
   , cookieSecure :: Bool
     -- ^ WP_LIKE_COOKIE_SECURE (既定 true)。HTTPS で配信しない開発環境だけ false にする
   , sessionTtlMinutes :: Int
@@ -46,7 +49,7 @@ loadConfig = do
   password <- lookupEnv "WP_LIKE_DB_PASSWORD" >>= maybe (fail "WP_LIKE_DB_PASSWORD is required") pure
   trust <- envBool "WP_LIKE_DB_TRUST_SERVER_CERTIFICATE" False
   poolSize <- envRead "WP_LIKE_DB_POOL_SIZE" 10
-  static <- envStr "WP_LIKE_STATIC_DIR" "../client"
+  static <- lookupEnv "WP_LIKE_STATIC_DIR" >>= maybe defaultStaticDir pure
   secure <- envBool "WP_LIKE_COOKIE_SECURE" True
   ttl <- envRead "WP_LIKE_SESSION_TTL_MINUTES" 20160
   pure
@@ -67,6 +70,13 @@ loadConfig = do
       , cookieSecure = secure
       , sessionTtlMinutes = ttl
       }
+
+defaultStaticDir :: IO FilePath
+defaultStaticDir = do
+  found <- filterM doesDirectoryExist ["../client", "../../client"]
+  pure (case found of
+    d : _ -> d
+    [] -> "../client")
 
 envStr :: String -> String -> IO String
 envStr name def = fromMaybe def <$> lookupEnv name

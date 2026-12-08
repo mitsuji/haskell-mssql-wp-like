@@ -2,7 +2,7 @@
 --
 -- 追加・更新・削除はすべてストアド経由で行う（DB 側で Web 用ロールに書き込み権限がない）。
 -- ログインユーザーの既定スキーマが app なので、ストアド名に app. は付けない。
-module WpLike.Db
+module WpLike.Backend.MssqlSimple.Db
   ( Db
   , newDb
   , withConnection
@@ -11,7 +11,6 @@ module WpLike.Db
   , procOne
   , procExec
   , ping
-  , WithTotal (..)
   ) where
 
 import Control.Exception (mask, onException, throwIO)
@@ -33,7 +32,6 @@ import Database.MSSQLServer.Query
   , Param
   , callProc
   , callProc_
-  , field
   , nextResult
   , query_
   )
@@ -83,9 +81,3 @@ ping :: Db -> IO ()
 ping db = withConnection db $ \conn -> do
   _ <- query_ conn "SELECT 1" :: IO [Only Int]
   pure ()
-
--- | 一覧系ストアドの行（最後の列が total_count）
-data WithTotal a = WithTotal a Int
-
-instance FromRow a => FromRow (WithTotal a) where
-  fromRow = WithTotal <$> fromRow <*> field

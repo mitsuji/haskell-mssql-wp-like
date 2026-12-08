@@ -1,18 +1,17 @@
 {-# LANGUAGE NoFieldSelectors #-}
-{-# LANGUAGE RecordWildCards #-}
 
--- | ストアドの結果の行と、API の JSON
+-- | API で扱う値（DB のライブラリに依存しない）
 --
--- 行の型 ('FromRow') は列の順序で受け取る。列の並びは
--- ../sql/04_create_functions.sql の fn_user_rows / fn_post_rows と
--- ../sql/05_create_procedures.sql の結果セットに合わせる
--- （../sql/tests/01_test_util.sql の test_util.*_row と同じ並び）。
---
+-- 各バックエンドが DB の行をこれらの型に変換する。
 -- JSON のキーはフィールド名を snake_case にしたもの（userId → user_id）。
 module WpLike.Model
   ( -- * 値
     Role (..)
+  , roleText
+  , parseRole
   , PostStatus (..)
+  , statusText
+  , parseStatus
     -- * 行
   , User (..)
   , AuthUser (..)
@@ -30,7 +29,6 @@ module WpLike.Model
   , CategoryReq (..)
   , PostReq (..)
     -- * 応答
-  , Slug (..)
   , Page (..)
   ) where
 
@@ -40,27 +38,21 @@ import Data.Aeson
   , ToJSON (..)
   , camelTo2
   , defaultOptions
-  , eitherDecodeStrict
   , genericParseJSON
   , genericToEncoding
   , genericToJSON
   , withText
   )
-import Data.Proxy (Proxy (..))
 import Data.Text (Text)
 import Data.Text qualified as T
-import Data.ByteString (ByteString)
-import Data.Text.Encoding (decodeLatin1, decodeUtf8', encodeUtf8)
 import Data.Time (UTCTime)
-import Database.MSSQLServer.Query (FromField (..), FromRow (..), ToParam (..), field)
-import Database.Tds.Message (RawBytes, TypeInfo)
 import GHC.Generics (Generic)
 
 jsonOptions :: Options
 jsonOptions = defaultOptions {fieldLabelModifier = camelTo2 '_', omitNothingFields = False}
 
 ------------------------------------------------------------------------------
--- 値
+-- 値（DB では varchar の文字列）
 
 data Role = Admin | Editor | Author
   deriving stock (Show, Eq, Ord, Enum, Bounded)
@@ -80,10 +72,6 @@ parseRole = \case
 
 instance ToJSON Role where toJSON = toJSON . roleText
 instance FromJSON Role where parseJSON = withText "role" (either fail pure . parseRole)
-instance FromField Role where fromField ti rb = varcharText ti rb >>= parseRole
-instance ToParam Role where
-  toParamValue = toParamValue . roleText
-  nullParamValue _ = nullParamValue (Proxy :: Proxy Text)
 
 data PostStatus = Draft | Published | Private
   deriving stock (Show, Eq, Ord, Enum, Bounded)
@@ -103,32 +91,11 @@ parseStatus = \case
 
 instance ToJSON PostStatus where toJSON = toJSON . statusText
 instance FromJSON PostStatus where parseJSON = withText "status" (either fail pure . parseStatus)
-instance FromField PostStatus where fromField ti rb = varcharText ti rb >>= parseStatus
-instance ToParam PostStatus where
-  toParamValue = toParamValue . statusText
-  nullParamValue _ = nullParamValue (Proxy :: Proxy Text)
-
--- | スラッグ（DB では varchar。英小文字・数字・ハイフンだけ）
-newtype Slug = Slug Text
-  deriving stock (Show, Eq)
-  deriving newtype (ToJSON, FromJSON)
-
-instance FromField Slug where fromField ti rb = Slug <$> varcharText ti rb
-
--- | varchar の列を 'Text' で受け取る。
---
--- mssql-simple は varchar を 'ByteString' でしか受け取れない（'Text' は nvarchar だけ）。
--- varchar の列（role, status, slug, password_hash）は CHECK 制約などで ASCII に限っているので、
--- UTF-8（ASCII の上位互換）としてデコードする。
-varcharText :: TypeInfo -> RawBytes -> Either String Text
-varcharText ti rb = do
-  b <- fromField ti rb :: Either String ByteString
-  either (Left . show) Right (decodeUtf8' b)
 
 ------------------------------------------------------------------------------
 -- 行
 
--- | fn_user_rows の列（password_hash は含まない）
+-- | ユーザー（password_hash は含まない）
 data User = User
   { userId :: Int
   , loginName :: Text
@@ -140,25 +107,18 @@ data User = User
   , updatedAt :: UTCTime
   }
   deriving stock (Show, Generic)
-  deriving anyclass (FromRow)
 
 instance ToJSON User where
   toJSON = genericToJSON jsonOptions
   toEncoding = genericToEncoding jsonOptions
 
--- | user_get_auth の行（fn_user_rows の列 + password_hash）。JSON にはしない。
+-- | ログイン時に読むユーザーとパスワードハッシュ。JSON にはしない。
 data AuthUser = AuthUser User Text
 
-instance FromRow AuthUser where
-  fromRow = AuthUser <$> fromRow <*> (decodeLatin1 <$> field)  -- password_hash は varchar
-
--- | session_get_user の行（fn_user_rows の列 + expires_at）
+-- | 有効なセッションのユーザーと有効期限
 data SessionUser = SessionUser User UTCTime
 
-instance FromRow SessionUser where
-  fromRow = SessionUser <$> fromRow <*> field
-
--- | 記事に付いたカテゴリ（fn_post_rows の categories_json の要素）
+-- | 記事に付いたカテゴリ
 data CategoryRef = CategoryRef
   { categoryId :: Int
   , name :: Text
@@ -173,22 +133,13 @@ instance ToJSON CategoryRef where
 instance FromJSON CategoryRef where
   parseJSON = genericParseJSON jsonOptions
 
--- | categories_json 列（JSON 文字列）をデコードして受け取る
-newtype CategoryRefs = CategoryRefs [CategoryRef]
-  deriving stock (Show)
-
-instance FromField CategoryRefs where
-  fromField ti rb = do
-    t <- fromField ti rb :: Either String Text
-    CategoryRefs <$> eitherDecodeStrict (encodeUtf8 t)
-
--- | fn_post_rows の列
+-- | 記事（著者の表示名と、名前順のカテゴリ付き）
 data Post = Post
   { postId :: Int
   , authorId :: Int
   , authorDisplayName :: Text
   , title :: Text
-  , slug :: Slug
+  , slug :: Text
   , excerpt :: Maybe Text
   , content :: Text
   , status :: PostStatus
@@ -199,47 +150,30 @@ data Post = Post
   }
   deriving stock (Show, Generic)
 
-instance FromRow Post where
-  fromRow = do
-    postId <- field
-    authorId <- field
-    authorDisplayName <- field
-    title <- field
-    slug <- field
-    excerpt <- field
-    content <- field
-    status <- field
-    publishedAt <- field
-    createdAt <- field
-    updatedAt <- field
-    CategoryRefs categories <- field
-    pure Post {..}
-
 instance ToJSON Post where
   toJSON = genericToJSON jsonOptions
   toEncoding = genericToEncoding jsonOptions
 
--- | category_create / category_update の行
+-- | カテゴリ
 data Category = Category
   { categoryId :: Int
   , name :: Text
-  , slug :: Slug
+  , slug :: Text
   , description :: Maybe Text
   , createdAt :: UTCTime
   , updatedAt :: UTCTime
   }
   deriving stock (Show, Generic)
-  deriving anyclass (FromRow)
 
 instance ToJSON Category where
   toJSON = genericToJSON jsonOptions
   toEncoding = genericToEncoding jsonOptions
 
--- | category_list の行（記事数付き）
+-- | カテゴリと記事数（post_count は全記事、published_post_count は公開中の記事）
 data CategoryStats = CategoryStats
   { categoryId :: Int
   , name :: Text
-  , slug :: Slug
+  , slug :: Text
   , description :: Maybe Text
   , createdAt :: UTCTime
   , updatedAt :: UTCTime
@@ -247,7 +181,6 @@ data CategoryStats = CategoryStats
   , publishedPostCount :: Int
   }
   deriving stock (Show, Generic)
-  deriving anyclass (FromRow)
 
 instance ToJSON CategoryStats where
   toJSON = genericToJSON jsonOptions
