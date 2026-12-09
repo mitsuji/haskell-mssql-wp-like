@@ -4,11 +4,13 @@
 -- * Writes: "WpLike.Backend.HRR.Write" (typed INSERT / UPDATE / DELETE)
 -- * Sessions and password verification reuse the stored procedure calls in "WpLike.Backend.HDBC" as is.
 -- * Connection pool and transactions come from "WpLike.Backend.HDBC.Db" (one operation per transaction).
+--   Connections are made with 'optLastInsertId', so an INSERT's generated id can be read with 'lastInsertId'.
 -- * The connecting user is a member of app_writer_role, which can write tables directly (default wp_like_writer).
 module WpLike.Backend.HRR (newRepo) where
 
 import WpLike.Backend.HDBC (repoWith)
-import WpLike.Backend.HDBC.Db (newDb, withTransaction)
+import Database.HDBC.MSSQL (defaultOptions, optLastInsertId)
+import WpLike.Backend.HDBC.Db (newDbWith, withTransaction)
 import WpLike.Backend.HRR.Read (hrrReads)
 import WpLike.Backend.HRR.Write qualified as W
 import WpLike.Config (Config (..))
@@ -16,7 +18,7 @@ import WpLike.Repo (Repo (..))
 
 newRepo :: Config -> IO Repo
 newRepo config = do
-  db <- newDb config.db config.dbPoolSize
+  db <- newDbWith defaultOptions {optLastInsertId = True} config.db config.dbPoolSize
   let tx = withTransaction db
   pure
     (repoWith "hrr" hrrReads db)

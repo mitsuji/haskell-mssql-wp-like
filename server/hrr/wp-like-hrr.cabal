@@ -37,7 +37,7 @@ library
     build-depends:
         wp-like-hdbc,
         HDBC                  >= 2.4  && < 2.5,
-        HDBC-mssql            >= 0.1  && < 0.3,
+        HDBC-mssql            >= 0.1.1 && < 0.3,
         relational-query      >= 0.12 && < 0.13,
         relational-query-HDBC >= 0.7.2 && < 0.8,
         relational-schemas    >= 0.1.8 && < 0.2,
