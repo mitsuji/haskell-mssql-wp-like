@@ -4,4 +4,4 @@
 packages: . ../core ../hdbc
 
 -- Pin the Hackage index state for reproducibility (advance this timestamp to update)
-index-state: hackage.haskell.org 2026-12-08T00:40:50Z
+index-state: hackage.haskell.org 2026-12-09T07:01:11Z

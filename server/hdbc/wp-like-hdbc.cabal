@@ -31,7 +31,7 @@ library
         WpLike.Backend.HDBC.Db
     build-depends:
         HDBC                  >= 2.4  && < 2.5,
-        HDBC-mssql            >= 0.1  && < 0.2,
+        HDBC-mssql            >= 0.1  && < 0.3,
         mssql-simple          >= 0.7.2 && < 0.8,
         aeson                 >= 2.1  && < 2.3,
         bytestring            >= 0.11 && < 0.13,
