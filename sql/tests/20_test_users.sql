@@ -1,12 +1,12 @@
 /*
  * 20_test_users.sql
- *   ユーザー関連ストアドの単体テスト（テストクラス test_users）
+ *   Unit tests for the user stored procedures (test class test_users)
  *
- *   テストは app_owner で実行し、テスト対象を呼ぶところだけ app_reader に切り替える。
- *   エラーを期待するテストでは REVERT に届かないが、EXECUTE AS はテストの
- *   プロシージャを抜けると自動的に元に戻る。
- *   期待値の表は SELECT TOP (0) * INTO で作ると IDENTITY 属性までコピーされるので、
- *   IDENTITY 列（user_id, seq など）を含むときは CREATE TABLE で作る。
+ *   Tests run as app_owner and switch to app_reader only where the code under test is called.
+ *   Tests that expect an error never reach REVERT, but EXECUTE AS is reverted automatically
+ *   when the test procedure exits.
+ *   Creating expected-value tables with SELECT TOP (0) * INTO also copies the IDENTITY property,
+ *   so use CREATE TABLE when they include IDENTITY columns (user_id, seq, etc.).
  */
 :on error exit
 SET NOCOUNT ON;
@@ -32,7 +32,7 @@ GO
  * user_create
  * ------------------------------------------------------------------------ */
 
--- 既定の権限は author。前後の空白は取り除き、作成した行を返す
+-- Default role is author. Leading/trailing whitespace is trimmed, and the created row is returned
 CREATE PROCEDURE test_users.[test user_create inserts an author by default and returns the row]
 AS
 BEGIN
@@ -169,7 +169,7 @@ AS
 BEGIN
     DECLARE @admin int;
     EXEC test_util.add_user N'admin', 'admin', 1, @admin OUTPUT;
-    EXEC test_util.add_user N'retired', 'admin', 0;   -- 無効な admin は数に入らない
+    EXEC test_util.add_user N'retired', 'admin', 0;   -- inactive admins do not count
 
     EXEC tSQLt.ExpectException @ExpectedErrorNumber = 50005;
     EXECUTE AS USER = N'app_reader';
@@ -349,7 +349,7 @@ BEGIN
 END;
 GO
 
--- 範囲外のページング指定は既定値・上限に丸める
+-- Out-of-range paging arguments are clamped to the default / maximum
 CREATE PROCEDURE test_users.[test user_list normalizes offset and limit]
 AS
 BEGIN
@@ -490,20 +490,20 @@ END;
 GO
 
 /* ---------------------------------------------------------------------------
- * 呼び出し側のトランザクション
+ * Caller's transaction
  * ------------------------------------------------------------------------ */
 
--- 外側にトランザクションがあるときは巻き戻さずに呼び出し側へ任せる
--- （tSQLt のテスト自体もトランザクションの中で動いている）
+-- When there is an outer transaction, do not roll it back; leave it to the caller
+-- (the tSQLt test itself also runs inside a transaction)
 CREATE PROCEDURE test_users.[test failing procedure keeps the caller transaction count]
 AS
 BEGIN
     DECLARE @admin int, @before int = @@TRANCOUNT, @after int, @error int;
     EXEC test_util.add_user N'admin', 'admin', 1, @admin OUTPUT;
 
-    -- このテストだけは app_reader に切り替えない。コミット不能になったトランザクションの
-    -- 中では EXECUTE AS / REVERT 自体がエラー (3930) になるため。権限ではなく
-    -- トランザクションの扱いを確認するテスト。
+    -- Only this test does not switch to app_reader, because EXECUTE AS / REVERT themselves fail (3930)
+    -- inside an uncommittable transaction. This test checks transaction handling,
+    -- not permissions.
     BEGIN TRY
         EXEC app.user_update @admin, N'admin@example.com', N'Admin', 'author', 1;  -- 50005
     END TRY
@@ -512,8 +512,8 @@ BEGIN
         SET @after = @@TRANCOUNT;
     END CATCH;
 
-    -- XACT_ABORT ON なのでトランザクションはコミット不能になっている。
-    -- ここでは書き込みをせずに値だけ確認する（後始末は tSQLt が行う）。
+    -- With XACT_ABORT ON, the transaction is now uncommittable.
+    -- Only check values here without writing (tSQLt cleans up).
     IF @error IS NULL OR @error <> 50005 OR @after IS NULL OR @after <> @before
         RAISERROR('expected error 50005 and unchanged @@TRANCOUNT (before=%d, after=%d, error=%d)',
                   16, 1, @before, @after, @error);

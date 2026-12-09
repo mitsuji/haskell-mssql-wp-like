@@ -1,18 +1,18 @@
 #!/usr/bin/env bash
 #
-# tSQLt の単体テストを読み込んで実行する
+# Loads and runs the tSQLt unit tests
 #
-#   使い方:
-#     ./run_tests.sh                         すべてのテストクラスを読み込んで全件実行
-#     ./run_tests.sh test_posts              テストクラスを指定して実行
-#     ./run_tests.sh 'test_posts.[test ...]' テストを 1 件指定して実行
+#   Usage:
+#     ./run_tests.sh                         load all test classes and run all tests
+#     ./run_tests.sh test_posts              run one test class
+#     ./run_tests.sh 'test_posts.[test ...]' run a single test
 #
-#   前提: ../setup.sh で DB を構築し、install_tsqlt.sh で tSQLt を導入済みであること。
-#   接続情報は ../setup.sh と同じ環境変数（SQLCMDSERVER / SQLCMDUSER / SQLCMDPASSWORD,
-#   DB_NAME, SQLCMD, SQLCMD_OPTS）。
+#   Prerequisites: the DB was built with ../setup.sh and tSQLt was installed with install_tsqlt.sh.
+#   Connection settings use the same environment variables as ../setup.sh (SQLCMDSERVER / SQLCMDUSER /
+#   SQLCMDPASSWORD, DB_NAME, SQLCMD, SQLCMD_OPTS).
 #
-#   テストは app_owner として実行する（EXECUTE AS USER = 'app_owner'）。
-#   失敗・エラーがあれば終了コード 1 を返す。
+#   Tests run as app_owner (EXECUTE AS USER = 'app_owner').
+#   Exits with code 1 if any test fails or errors.
 #
 set -euo pipefail
 

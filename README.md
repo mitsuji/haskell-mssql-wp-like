@@ -1,37 +1,37 @@
-# haskell-mssql-wp-like — Haskell + SQL Server の Web アプリのサンプル
+# haskell-mssql-wp-like — Sample web app with Haskell + SQL Server
 
-WordPress のような小さなブログ（公開側と管理画面）を、Haskell と SQL Server で作ったサンプル。
-DB へのアクセスを 4 つのライブラリで書き分けていて、起動するときに選べる。
+A sample of a small WordPress-like blog (public site and admin panel) built with Haskell and SQL Server.
+Database access is implemented with four different libraries, and you choose one at startup.
 
-| ディレクトリ | 内容 |
+| Directory | Contents |
 |---|---|
-| [`sql/`](sql/README.md) | SQL Server のスキーマ（スキーマ `app`）、ストアドプロシージャ、tSQLt の単体テスト。RCSI とスナップショット分離を有効にしている |
-| [`server/`](server/README.md) | Haskell（Scotty）の API サーバー。DB アクセスは mssql-simple / HDBC-mssql / HRR / persistent-mssql から選ぶ |
-| [`client/`](client/README.md) | Vue 3 + vue-router のクライアント（importmap、ビルドなし）。サーバーが静的ファイルとして配信する |
+| [`sql/`](sql/README.md) | SQL Server schema (schema `app`), stored procedures, and tSQLt unit tests. RCSI and snapshot isolation are enabled |
+| [`server/`](server/README.md) | Haskell (Scotty) API server. DB access is chosen from mssql-simple / HDBC-mssql / HRR / persistent-mssql |
+| [`client/`](client/README.md) | Vue 3 + vue-router client (importmap, no build). Served as static files by the server |
 
-## 動かす
+## Running
 
 ```bash
-# 1. SQL Server（例: Docker）
+# 1. SQL Server (e.g. Docker)
 docker run -d --name mssql -e ACCEPT_EULA=Y -e 'MSSQL_SA_PASSWORD=...' -p 1433:1433 \
   mcr.microsoft.com/mssql/server:2022-latest
 
-# 2. データベースを作る（ホストに sqlcmd がなければコンテナの中のものを使う）
+# 2. Create the database (if the host has no sqlcmd, the one inside the container is used)
 cd sql
-SQLCMD_CONTAINER=mssql SQLCMDPASSWORD='<sa のパスワード>' APP_PASSWORD='<Web 用のパスワード>' \
-  WRITER_PASSWORD='<直接書き込み用のパスワード>' ./setup.sh
+SQLCMD_CONTAINER=mssql SQLCMDPASSWORD='<sa password>' APP_PASSWORD='<web password>' \
+  WRITER_PASSWORD='<direct-write password>' ./setup.sh
 
-# 3. サーバーを起動する（バックエンドを選ぶ）
+# 3. Start the server (choose a backend)
 cd ../server
-WP_LIKE_DB_PASSWORD='<Web 用のパスワード>' ./run.sh hdbc     # mssql-simple | hdbc（書き込みはストアド）
-WP_LIKE_DB_PASSWORD='<直接書き込み用のパスワード>' ./run.sh hrr   # hrr | persistent（ライブラリで直接書き込む）
+WP_LIKE_DB_PASSWORD='<web password>' ./run.sh hdbc     # mssql-simple | hdbc (writes via stored procedures)
+WP_LIKE_DB_PASSWORD='<direct-write password>' ./run.sh hrr   # hrr | persistent (the library writes tables directly)
 ```
 
-`http://localhost:3000/` が公開側、`http://localhost:3000/admin` が管理画面（初期ユーザー admin / admin。運用前に必ず変更する: `sql/README.md`）。
+`http://localhost:3000/` is the public site and `http://localhost:3000/admin` is the admin panel (initial user admin / admin; always change it before going to production: `sql/README.md`).
 
-## テスト
+## Tests
 
-- DB: `sql/tests/run_tests.sh`（tSQLt）
-- サーバー: `server/test/smoke.sh`（起動中のサーバーに API のシナリオを流す）
-- クライアント: `client/tests/unit.test.mjs`、`client/tests/e2e.test.mjs`（Playwright）
-- 全バックエンド: `server/test/all-backends.sh`（バックエンドごとに DB を作り直し、スモークテスト、E2E テスト、業務ルールのテスト（ストアドの結果との比較）を流す）
+- DB: `sql/tests/run_tests.sh` (tSQLt)
+- Server: `server/test/smoke.sh` (runs API scenarios against a running server)
+- Client: `client/tests/unit.test.mjs`, `client/tests/e2e.test.mjs` (Playwright)
+- All backends: `server/test/all-backends.sh` (for each backend, recreates the DB and runs the smoke tests, E2E tests, and business-rule tests (compared against the stored-procedure results))

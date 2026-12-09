@@ -1,4 +1,4 @@
-// 管理画面の枠（ヘッダーとサイドメニュー）
+// Admin frame (header and side menu)
 import { ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { authState, hasRole, logout } from '../auth.js';
@@ -11,7 +11,7 @@ export const AdminLayout = {
   setup() {
     const router = useRouter();
     const route = useRoute();
-    const menuOpen = ref(false); // 狭い画面でのメニュー
+    const menuOpen = ref(false); // menu on narrow screens
 
     watch(() => route.fullPath, () => {
       menuOpen.value = false;
@@ -19,7 +19,7 @@ export const AdminLayout = {
 
     async function doLogout() {
       await logout().catch(() => {});
-      notify('ログアウトしました。', 'info');
+      notify('You have been logged out.', 'info');
       await router.push({ name: 'login' });
     }
 

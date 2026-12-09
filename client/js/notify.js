@@ -1,4 +1,4 @@
-// 画面右上に一定時間だけ出す通知
+// Notifications shown briefly in the top-right corner
 import { reactive, readonly } from 'vue';
 
 const state = reactive({ items: [] });

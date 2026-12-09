@@ -1,11 +1,11 @@
 /*
  * 00_grant_tsqlt.sql
- *   tSQLt のテストを app_owner で実行するための権限付与（install_tsqlt.sh から実行）
+ *   Grants permissions to run tSQLt tests as app_owner (run from install_tsqlt.sh)
  *
- *   テストは app_owner で実行し（EXECUTE AS USER = 'app_owner'）、
- *   テスト対象のストアドを呼ぶ直前だけ app_reader に切り替える。
+ *   Tests run as app_owner (EXECUTE AS USER = 'app_owner') and switch to app_reader
+ *   only right before calling the stored procedure under test.
  *
- *   sqlcmd 変数: DB_NAME
+ *   sqlcmd variables: DB_NAME
  */
 :on error exit
 SET NOCOUNT ON;
@@ -14,14 +14,14 @@ GO
 USE [$(DB_NAME)];
 GO
 
--- tSQLt のプロシージャ・関数の実行と、結果テーブル等への読み書き
--- （tSQLt.CaptureOutputLog などに TRUNCATE を使う箇所があるので ALTER も付与する）
+-- Execute tSQLt procedures/functions and read/write its result tables etc.
+-- (ALTER is also granted because tSQLt.CaptureOutputLog and others use TRUNCATE)
 GRANT EXECUTE, SELECT, INSERT, UPDATE, DELETE, ALTER ON SCHEMA::tSQLt TO app_owner;
--- tSQLt の CLR 型 (tSQLt.Private) と、テーブル型を使う
+-- Use tSQLt CLR types (tSQLt.Private) and table types
 GRANT REFERENCES ON SCHEMA::tSQLt TO app_owner;
--- tSQLt.NewTestClass がテストクラス用のスキーマを作る
+-- tSQLt.NewTestClass creates a schema for each test class
 GRANT CREATE SCHEMA TO app_owner;
--- FakeTable が拡張プロパティでテーブルに印を付ける・テストクラスを列挙する
+-- FakeTable marks tables with extended properties and enumerates test classes
 GRANT VIEW DEFINITION TO app_owner;
 GO
 

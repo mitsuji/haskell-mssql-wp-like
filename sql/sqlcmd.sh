@@ -1,25 +1,25 @@
 # shellcheck shell=bash
 #
-# sqlcmd の呼び出し（setup.sh, tests/install_tsqlt.sh, tests/run_tests.sh が source する）
+# sqlcmd invocation (sourced by setup.sh, tests/install_tsqlt.sh, tests/run_tests.sh)
 #
-#   接続先・資格情報（sqlcmd 標準の環境変数）:
-#     SQLCMDSERVER    (既定: localhost)
-#     SQLCMDUSER      (既定: sa)
-#     SQLCMDPASSWORD  (必須)
+#   Server and credentials (standard sqlcmd environment variables):
+#     SQLCMDSERVER    (default: localhost)
+#     SQLCMDUSER      (default: sa)
+#     SQLCMDPASSWORD  (required)
 #
-#   sqlcmd の場所:
-#     SQLCMD             sqlcmd のパス（既定: PATH の sqlcmd）
-#     SQLCMD_OPTS        sqlcmd に追加で渡すオプション。ODBC 版 sqlcmd (mssql-tools18) で
-#                        自己署名証明書のサーバに接続するときは -C
-#     SQLCMD_CONTAINER   ホストに sqlcmd がないとき、SQL Server の Docker コンテナの名前を指定すると
-#                        コンテナ内の sqlcmd を docker exec で使う（SQL ファイルは標準入力で渡す）。
-#                        このとき SQLCMDSERVER はコンテナから見た接続先（既定: localhost）、
-#                        SQLCMD は コンテナ内のパス（既定: /opt/mssql-tools18/bin/sqlcmd）、
-#                        SQLCMD_OPTS の既定は -C。
-#     DOCKER             docker コマンド（既定: docker。podman なども可）
+#   sqlcmd location:
+#     SQLCMD             path to sqlcmd (default: sqlcmd on PATH)
+#     SQLCMD_OPTS        extra options passed to sqlcmd. Use -C with the ODBC sqlcmd (mssql-tools18)
+#                        when connecting to a server with a self-signed certificate
+#     SQLCMD_CONTAINER   when the host has no sqlcmd, set this to the name of the SQL Server Docker
+#                        container to run its sqlcmd via docker exec (SQL files are passed on stdin).
+#                        In this case SQLCMDSERVER is the server as seen from the container (default: localhost),
+#                        SQLCMD is the path inside the container (default: /opt/mssql-tools18/bin/sqlcmd),
+#                        and SQLCMD_OPTS defaults to -C.
+#     DOCKER             docker command (default: docker; podman etc. also work)
 #
-# シェルのエイリアス（alias sqlcmd='docker exec ...'）はスクリプトの中では展開されないので、
-# 代わりに SQLCMD_CONTAINER を使う。
+# Shell aliases (alias sqlcmd='docker exec ...') are not expanded inside scripts,
+# so use SQLCMD_CONTAINER instead.
 
 if [ -n "${SQLCMD_CONTAINER:-}" ]; then
   SQLCMD="${SQLCMD:-/opt/mssql-tools18/bin/sqlcmd}"
@@ -31,19 +31,19 @@ else
 fi
 export SQLCMDSERVER="${SQLCMDSERVER:-localhost}"
 export SQLCMDUSER="${SQLCMDUSER:-sa}"
-: "${SQLCMDPASSWORD:?SQLCMDPASSWORD を設定してください}"
+: "${SQLCMDPASSWORD:?set SQLCMDPASSWORD}"
 export SQLCMDPASSWORD
 
 if [ -z "${SQLCMD_CONTAINER:-}" ] && ! command -v "$SQLCMD" > /dev/null 2>&1; then
-  echo "sqlcmd が見つかりません（SQLCMD=$SQLCMD）。" >&2
-  echo "  SQLCMD に sqlcmd のパスを指定するか、Docker のコンテナ内の sqlcmd を使うなら" >&2
-  echo "  SQLCMD_CONTAINER にコンテナ名を指定してください（例: SQLCMD_CONTAINER=mssql）。" >&2
+  echo "sqlcmd not found (SQLCMD=$SQLCMD)." >&2
+  echo "  Set SQLCMD to the path of sqlcmd, or to use sqlcmd inside a Docker container," >&2
+  echo "  set SQLCMD_CONTAINER to the container name (e.g. SQLCMD_CONTAINER=mssql)." >&2
   exit 127
 fi
 
-# sqlcmd_exec <sqlcmd の引数...>
-#   コンテナを使うときは、-i <ファイル> をホスト側で読んで標準入力で渡す
-#   （ホストのファイルはコンテナからは見えないので）。
+# sqlcmd_exec <sqlcmd arguments...>
+#   When using a container, -i <file> is read on the host and passed on stdin
+#   (host files are not visible from the container).
 sqlcmd_exec() {
   if [ -z "${SQLCMD_CONTAINER:-}" ]; then
     # shellcheck disable=SC2086

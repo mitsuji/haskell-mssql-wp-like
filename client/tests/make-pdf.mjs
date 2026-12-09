@@ -1,8 +1,8 @@
-// E2E テストで撮ったスクリーンショットを 1 つの PDF にまとめる
+// Combine the screenshots taken by the E2E tests into a single PDF
 //
-//   node tests/make-pdf.mjs <SCREENSHOT_DIR> <出力.pdf> [テスト結果のテキスト]
+//   node tests/make-pdf.mjs <SCREENSHOT_DIR> <output.pdf> [test result text]
 //
-// SCREENSHOT_DIR の manifest.json（e2e.test.mjs が書く）の順に、1 画面 1 ページで並べる。
+// Pages follow the order in SCREENSHOT_DIR/manifest.json (written by e2e.test.mjs), one screen per page.
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
@@ -18,7 +18,7 @@ if (!dir || !out) {
 
 const manifest = JSON.parse(readFileSync(join(dir, 'manifest.json'), 'utf8'));
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
-const date = new Date().toLocaleString('ja-JP', { timeZone: 'Asia/Tokyo' });
+const date = new Date().toLocaleString('en-US', { timeZone: 'Asia/Tokyo' });
 
 const toc = manifest.shots
   .map((s, i) => `<li><span class="no">${i + 1}</span>${esc(s.title)}</li>`)
@@ -39,7 +39,7 @@ const pages = manifest.shots
   .join('');
 
 const html = `<!DOCTYPE html>
-<html lang="ja"><head><meta charset="utf-8"><style>
+<html lang="en"><head><meta charset="utf-8"><style>
   @page { size: A4 landscape; margin: 12mm; }
   * { box-sizing: border-box; }
   body { margin: 0; font-family: 'IPAGothic', 'Noto Sans JP', sans-serif; color: #1f2328; }
@@ -59,8 +59,8 @@ const html = `<!DOCTYPE html>
   figure img { max-width: 100%; max-height: 100%; object-fit: contain; border: 1px solid #d0d7de; border-radius: 2mm; box-shadow: 0 1mm 3mm rgba(0,0,0,.08); }
 </style></head><body>
   <section class="cover">
-    <h1>wp-like — クライアント画面一覧</h1>
-    <p class="sub">E2E テスト（tests/e2e.test.mjs）の実行中に撮影 · ${esc(date)} · ${esc(manifest.baseUrl)}</p>
+    <h1>wp-like — Client screens</h1>
+    <p class="sub">Captured while running the E2E tests (tests/e2e.test.mjs) · ${esc(date)} · ${esc(manifest.baseUrl)}</p>
     ${summaryArg ? `<div class="summary">${esc(summaryArg)}</div>` : ''}
     <ol>${toc}</ol>
   </section>

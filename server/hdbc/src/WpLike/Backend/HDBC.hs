@@ -1,14 +1,14 @@
--- | HDBC のバックエンド: SQL 文を文字列で書き、? のプレースホルダーで値を渡す
+-- | HDBC backend: SQL statements written as strings, values passed via ? placeholders
 --
--- * 書き込みはストアド（'execProc': @EXEC name \@arg = ?, ...@）。
--- * 読み取りはテーブルへの SELECT。条件の組み立ても、結果の @[SqlValue]@ の変換も手で書く
---   （"WpLike.Backend.HDBC.Convert"）。記事のカテゴリは 2 本目の SELECT
---   （@WHERE post_id IN (?, ?, ...)@）でまとめて読む。
--- * 1 回の操作は 1 つのトランザクション（'withTransaction'）。
--- * 業務エラー（ストアドの THROW）は HDBC の 'SqlError' で、番号は 'seNativeError'。
+-- * Writes use stored procedures ('execProc': @EXEC name \@arg = ?, ...@).
+-- * Reads are SELECTs on the tables. Building conditions and converting the resulting @[SqlValue]@ are both hand-written
+--   ("WpLike.Backend.HDBC.Convert"). Post categories are read in bulk with a second SELECT
+--   (@WHERE post_id IN (?, ?, ...)@).
+-- * One operation is one transaction ('withTransaction').
+-- * Business errors (THROW in stored procedures) are HDBC 'SqlError's; the number is 'seNativeError'.
 --
--- "WpLike.Backend.HRR" はこのモジュールの 'repoWith' で読み取り（'Reads'）を HRR のクエリに差し替え、
--- 書き込みも HRR で書いたものに置き換える（セッションのストアドの呼び出しはそのまま使う）。
+-- "WpLike.Backend.HRR" uses this module's 'repoWith' to replace the reads ('Reads') with HRR queries,
+-- and also replaces the writes with ones written in HRR (the session stored procedure calls are used as is).
 module WpLike.Backend.HDBC
   ( newRepo
   , Reads (..)
@@ -40,7 +40,7 @@ import WpLike.Repo (PostListFilter (..), Repo (..))
 newRepo :: Config -> IO Repo
 newRepo config = repoWith "hdbc" sqlReads <$> newDb config.db config.dbPoolSize
 
--- | 読み取り（テーブルへの SELECT）。書き込みのあとの読み直しにも使う
+-- | Reads (SELECTs on the tables). Also used to re-read after writes
 data Reads = Reads
   { readUser :: Connection -> Int -> IO (Maybe User)
   , readUsers :: Connection -> Int -> Int -> IO ([User], Int)
@@ -51,7 +51,7 @@ data Reads = Reads
   , readPublishedPosts :: Connection -> Maybe Text -> Int -> Int -> IO ([Post], Int)
   }
 
--- | SQL 文を書いた読み取り
+-- | Reads written as SQL statements
 sqlReads :: Reads
 sqlReads =
   Reads
@@ -64,7 +64,7 @@ sqlReads =
     , readPublishedPosts = postListPublished
     }
 
--- | 各関数を 1 つのトランザクションで実行する 'Repo'
+-- | A 'Repo' that runs each function in one transaction
 repoWith :: Text -> Reads -> Db -> Repo
 repoWith name rd db =
   Repo
@@ -97,18 +97,18 @@ repoWith name rd db =
     tx :: (Connection -> IO a) -> IO a
     tx = withTransaction db
 
--- | HDBC の 'SqlError' のうち業務エラーのもの（メッセージは最初のエラーのもの）
+-- | HDBC 'SqlError's that are business errors (the message is the first error's)
 classify :: SomeException -> Maybe ApiError
 classify e = do
   err :: SqlError <- fromException e
   fromDbError err.seNativeError (T.pack (takeWhile (/= '\n') err.seErrorMsg))
 
 ------------------------------------------------------------------------------
--- ユーザー
+-- Users
 
 userCreate :: Connection -> UserCreateReq -> Text -> IO User
 userCreate c r passwordHash =
-  -- user_create は fn_user_rows と同じ列の行を返す（'userColumns' と同じ並び）
+  -- user_create returns a row with the same columns as fn_user_rows (same order as 'userColumns')
   one "user_create" . map toUser
     =<< execProc c "user_create"
       [ ("@login_name", textParam r.loginName)
@@ -138,7 +138,7 @@ userGet c uid =
   listToMaybe . map toUser
     <$> quickQuery' c ("SELECT " <> userColumns <> " FROM users AS u WHERE u.user_id = ?") [toSql uid]
 
--- | パスワードハッシュは Web 用ログインから直接読めないので、ストアドで読む
+-- | Password hashes cannot be read directly by the web login, so read them via a stored procedure
 userGetAuth :: Connection -> Text -> IO (Maybe AuthUser)
 userGetAuth c login =
   listToMaybe . map toAuthUser <$> execProc c "user_get_auth" [("@login", textParam login)]
@@ -160,7 +160,7 @@ userDelete c uid reassignTo =
   void (execProc c "user_delete" [("@user_id", toSql uid), ("@reassign_to_user_id", maybeParam toSql reassignTo)])
 
 ------------------------------------------------------------------------------
--- セッション（sessions は Web 用ログインから直接読めないので、すべてストアド）
+-- Sessions (sessions cannot be read directly by the web login, so everything goes through stored procedures)
 
 sessionCreate :: Connection -> ByteString -> Int -> Int -> IO UTCTime
 sessionCreate c sid uid ttl =
@@ -177,7 +177,7 @@ sessionDelete :: Connection -> ByteString -> IO ()
 sessionDelete c sid = void (execProc c "session_delete" [("@session_id", SqlByteString sid)])
 
 ------------------------------------------------------------------------------
--- カテゴリ
+-- Categories
 
 categoryList :: Connection -> IO [CategoryStats]
 categoryList c =
@@ -227,9 +227,9 @@ categoryDelete :: Connection -> Int -> IO ()
 categoryDelete c cid = void (execProc c "category_delete" [("@category_id", toSql cid)])
 
 ------------------------------------------------------------------------------
--- 記事
+-- Posts
 
--- | ストアドが返す行の post_id で、作成・更新した記事を（同じトランザクションで）読み直す
+-- | Re-read the created/updated post (in the same transaction) by the post_id in the row returned by the stored procedure
 postCreate :: Reads -> Connection -> Int -> PostReq -> IO Post
 postCreate rd c actor r = do
   rows <- execProc c "post_create" (("@actor_user_id", toSql actor) : postArgs r)
@@ -249,7 +249,7 @@ postArgs r =
   , ("@content", textParam (fromMaybe "" r.content))
   , ("@status", textParam (statusText (fromMaybe Draft r.status)))
   , ("@published_at", maybeParam toSql r.publishedAt)
-  , ("@category_ids", maybeParam (toSql . LBC.unpack . encode) r.categoryIds) -- JSON の配列 '[1,2]'
+  , ("@category_ids", maybeParam (toSql . LBC.unpack . encode) r.categoryIds) -- JSON array '[1,2]'
   ]
 
 postDelete :: Connection -> Int -> Int -> IO ()
@@ -263,11 +263,11 @@ postGetPublished :: Connection -> Text -> IO (Maybe Post)
 postGetPublished c slug =
   listToMaybe <$> selectPosts c ("WHERE p.slug = ? AND " <> published) [textParam slug]
 
--- | 公開中: status が published で、公開日時が過去
+-- | Published: status is published and the publication time is in the past
 published :: String
 published = "p.status = 'published' AND p.published_at <= SYSUTCDATETIME()"
 
--- | 条件（SQL の断片と、その ? の値）を AND でつないだ WHERE 句
+-- | A WHERE clause joining conditions (SQL fragments and their ? values) with AND
 whereClause :: [(String, [SqlValue])] -> (String, [SqlValue])
 whereClause [] = ("", [])
 whereClause conds = ("WHERE " <> intercalate " AND " (map fst conds), concatMap snd conds)
@@ -314,13 +314,13 @@ postListPublished c categorySlug offset limit =
 postFrom :: String
 postFrom = " FROM posts AS p INNER JOIN users AS u ON u.user_id = p.author_id "
 
--- | 記事を読み、カテゴリを付ける
+-- | Read posts and attach categories
 selectPosts :: Connection -> String -> [SqlValue] -> IO [Post]
 selectPosts c whereSql params = do
   rows <- quickQuery' c ("SELECT " <> postColumns <> postFrom <> whereSql) params
   withCategories c rows
 
--- | 1 ページ分の記事と総件数（COUNT(*) OVER () の列を付けて 1 本の SELECT で読む）
+-- | One page of posts and the total count (read in a single SELECT with a COUNT(*) OVER () column)
 pagePosts :: Connection -> String -> (String, [SqlValue]) -> Int -> Int -> IO ([Post], Int)
 pagePosts c orderBy (whereSql, params) offset limit = do
   rows <-
@@ -333,7 +333,7 @@ pagePosts c orderBy (whereSql, params) offset limit = do
   posts <- withCategories c postRows
   pure (posts, total)
 
--- | 記事の行に、名前順のカテゴリを付ける（記事の数によらず 1 本の SELECT）
+-- | Attach categories ordered by name to post rows (a single SELECT regardless of the number of posts)
 withCategories :: Connection -> [[SqlValue]] -> IO [Post]
 withCategories _ [] = pure []
 withCategories c rows = do
@@ -353,7 +353,7 @@ withCategories c rows = do
 
 ------------------------------------------------------------------------------
 
--- | 最後の列が総件数（COUNT(*) OVER ()）の行を、変換した行と総件数に分ける
+-- | Split rows whose last column is the total count (COUNT(*) OVER ()) into converted rows and the total count
 withTotal :: ([SqlValue] -> a) -> [[SqlValue]] -> ([a], Int)
 withTotal conv rows =
   ( map (conv . init) rows
@@ -362,7 +362,7 @@ withTotal conv rows =
       [] -> 0
   )
 
--- | 1 行のはずの結果（0 行ならサーバー内部のエラー）
+-- | A result expected to be one row (zero rows is an internal server error)
 one :: String -> [a] -> IO a
 one name = \case
   x : _ -> pure x

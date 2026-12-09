@@ -1,9 +1,9 @@
 /*
  * 10_test_functions.sql
- *   関数の単体テスト（テストクラス test_functions）
+ *   Unit tests for functions (test class test_functions)
  *
- *   テストは app_owner で実行し、テスト対象を呼ぶところだけ app_reader に切り替える。
- *   テスト名は ASCII で書く（tSQLt 1.0.8083 は非 ASCII のテスト名を扱えない）。
+ *   Tests run as app_owner and switch to app_reader only where the code under test is called.
+ *   Test names are written in ASCII (tSQLt 1.0.8083 cannot handle non-ASCII test names).
  */
 :on error exit
 SET NOCOUNT ON;
@@ -88,14 +88,14 @@ BEGIN
 
     CREATE TABLE #cases (label varchar(40), user_id int, post_id int, expected bit);
     INSERT INTO #cases VALUES
-        ('admin / 他人の記事',          @admin,           @own_post,          1),
-        ('editor / 他人の記事',         @editor,          @own_post,          1),
-        ('author / 自分の記事',         @author,          @own_post,          1),
-        ('author / 他人の記事',         @other,           @own_post,          0),
-        ('無効な admin',                @inactive_admin,  @own_post,          0),
-        ('無効な author / 自分の記事',  @inactive_author, @inactive_own_post, 0),
-        ('存在しないユーザー',          999,              @own_post,          0),
-        ('author / 存在しない記事',     @author,          999,                0);
+        ('admin / other user''s post',  @admin,           @own_post,          1),
+        ('editor / other user''s post', @editor,          @own_post,          1),
+        ('author / own post',           @author,          @own_post,          1),
+        ('author / other user''s post', @other,           @own_post,          0),
+        ('inactive admin',              @inactive_admin,  @own_post,          0),
+        ('inactive author / own post',  @inactive_author, @inactive_own_post, 0),
+        ('nonexistent user',            999,              @own_post,          0),
+        ('author / nonexistent post',   @author,          999,                0);
 
     CREATE TABLE #actual (label varchar(40), can_edit bit);
 

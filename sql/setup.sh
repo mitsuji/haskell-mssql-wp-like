@@ -1,26 +1,26 @@
 #!/usr/bin/env bash
 #
-# DB 構築スクリプト
+# Database setup script
 #
-#   使い方:
-#     ./setup.sh            すべて実行（テーブルを作り直すのでデータは消える）
-#     ./setup.sh users      01 ユーザー・スキーマ作成のみ
-#     ./setup.sh tables     02 テーブル再作成 + 03 初期データ投入（データは消える）
-#     ./setup.sh routines   04 関数 + 05 ストアドの再作成のみ（データは残る）
+#   Usage:
+#     ./setup.sh            run everything (recreates tables, so data is lost)
+#     ./setup.sh users      01 create users and schema only
+#     ./setup.sh tables     02 recreate tables + 03 insert initial data (data is lost)
+#     ./setup.sh routines   04 recreate functions + 05 stored procedures only (data is kept)
 #
-#   接続先・管理者資格情報（sysadmin 相当）と sqlcmd の場所は sqlcmd.sh を参照
-#   （SQLCMDSERVER, SQLCMDUSER, SQLCMDPASSWORD, SQLCMD, SQLCMD_OPTS, SQLCMD_CONTAINER）。
+#   See sqlcmd.sh for the server, admin credentials (sysadmin-level), and sqlcmd location
+#   (SQLCMDSERVER, SQLCMDUSER, SQLCMDPASSWORD, SQLCMD, SQLCMD_OPTS, SQLCMD_CONTAINER).
 #
-#   作成するものは以下の環境変数で指定する:
-#     DB_NAME              (既定: wp_like)
-#     APP_LOGIN            (既定: wp_like_web)  Haskell サーバが接続するログイン
-#     APP_PASSWORD         (users 実行時は必須)
-#     WRITER_LOGIN         (既定: wp_like_writer)  テーブルへ直接書き込むバックエンド
-#                          （../server の hrr / persistent）が接続するログイン
-#     WRITER_PASSWORD      (省略可) 指定したときだけ WRITER_LOGIN を作る
-#     ADMIN_PASSWORD_HASH  (既定: パスワード "admin" の bcrypt ハッシュ)
+#   What gets created is controlled by these environment variables:
+#     DB_NAME              (default: wp_like)
+#     APP_LOGIN            (default: wp_like_web)  login the Haskell server connects as
+#     APP_PASSWORD         (required when running users)
+#     WRITER_LOGIN         (default: wp_like_writer)  login that the backends writing tables
+#                          directly (hrr / persistent in ../server) connect as
+#     WRITER_PASSWORD      (optional) WRITER_LOGIN is created only when this is set
+#     ADMIN_PASSWORD_HASH  (default: bcrypt hash of password "admin")
 #
-#   例: Docker のコンテナ "mssql" の中の sqlcmd を使う
+#   Example: use sqlcmd inside the Docker container "mssql"
 #     SQLCMD_CONTAINER=mssql SQLCMDPASSWORD=... APP_PASSWORD=... ./setup.sh
 #
 set -euo pipefail
@@ -34,9 +34,9 @@ APP_LOGIN="${APP_LOGIN:-wp_like_web}"
 APP_PASSWORD="${APP_PASSWORD:-}"
 WRITER_LOGIN="${WRITER_LOGIN:-wp_like_writer}"
 WRITER_PASSWORD="${WRITER_PASSWORD:-}"
-# sqlcmd の変数は空にできないので、作るかどうかは WRITER_ENABLED で渡す
+# sqlcmd variables cannot be empty, so whether to create the writer is passed as WRITER_ENABLED
 if [ -n "$WRITER_PASSWORD" ]; then WRITER_ENABLED=1; else WRITER_ENABLED=0; fi
-# パスワード "admin"。運用前に必ず変更すること。
+# Password "admin". Always change it before production use.
 ADMIN_PASSWORD_HASH="${ADMIN_PASSWORD_HASH:-\$2b\$12\$VIlX/KP65hu5y242j36eP.3kmS5u8OWSod.RTd4PLOB8v/nPfJOaS}"
 
 run() {
@@ -52,7 +52,7 @@ run() {
 }
 
 do_users() {
-  : "${APP_PASSWORD:?APP_PASSWORD を設定してください}"
+  : "${APP_PASSWORD:?set APP_PASSWORD}"
   run 01_create_users.sql
 }
 do_tables()   { run 02_create_tables.sql; run 03_insert_data.sql; }

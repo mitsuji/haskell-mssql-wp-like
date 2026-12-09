@@ -1,5 +1,5 @@
 {-# LANGUAGE NoFieldSelectors #-}
--- | 環境変数から読む設定
+-- | Settings read from environment variables
 module WpLike.Config
   ( Config (..)
   , loadConfig
@@ -19,26 +19,26 @@ import Text.Read (readMaybe)
 
 data Config = Config
   { httpPort :: Int
-    -- ^ WP_LIKE_PORT (既定 3000)
+    -- ^ WP_LIKE_PORT (default 3000)
   , db :: ConnectSettings
-    -- ^ WP_LIKE_DB_* から組み立てた接続設定
+    -- ^ Connection settings built from WP_LIKE_DB_*
   , dbPoolSize :: Int
-    -- ^ WP_LIKE_DB_POOL_SIZE (既定 10)
+    -- ^ WP_LIKE_DB_POOL_SIZE (default 10)
   , staticDir :: FilePath
-    -- ^ WP_LIKE_STATIC_DIR。クライアント (Vue) の配置場所。
-    -- 既定は ../client と ../../client のうち、あるほう（server/ と server/<バックエンド>/ のどちらで起動してもよい）
+    -- ^ WP_LIKE_STATIC_DIR. Location of the client (Vue).
+    -- Defaults to whichever of ../client and ../../client exists (so it can be started from either server/ or server/<backend>/)
   , cookieSecure :: Bool
-    -- ^ WP_LIKE_COOKIE_SECURE (既定 true)。HTTPS で配信しない開発環境だけ false にする
+    -- ^ WP_LIKE_COOKIE_SECURE (default true). Set to false only in development environments not served over HTTPS
   , sessionTtlMinutes :: Int
-    -- ^ WP_LIKE_SESSION_TTL_MINUTES (既定 20160 = 14 日)
+    -- ^ WP_LIKE_SESSION_TTL_MINUTES (default 20160 = 14 days)
   }
 
--- | 環境変数を読む。WP_LIKE_DB_PASSWORD がなければ失敗する。
+-- | Read environment variables. Fails if WP_LIKE_DB_PASSWORD is missing.
 --
--- * WP_LIKE_DB_HOST (既定 localhost) / WP_LIKE_DB_PORT (既定 1433)
--- * WP_LIKE_DB_NAME (既定 wp_like)
--- * WP_LIKE_DB_USER (既定 wp_like_web) / WP_LIKE_DB_PASSWORD (必須)
--- * WP_LIKE_DB_TRUST_SERVER_CERTIFICATE (既定 false)。自己署名証明書の開発用サーバーだけ true
+-- * WP_LIKE_DB_HOST (default localhost) / WP_LIKE_DB_PORT (default 1433)
+-- * WP_LIKE_DB_NAME (default wp_like)
+-- * WP_LIKE_DB_USER (default wp_like_web) / WP_LIKE_DB_PASSWORD (required)
+-- * WP_LIKE_DB_TRUST_SERVER_CERTIFICATE (default false). true only for development servers with self-signed certificates
 loadConfig :: IO Config
 loadConfig = do
   port <- envRead "WP_LIKE_PORT" 3000

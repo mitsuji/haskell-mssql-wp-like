@@ -1,4 +1,4 @@
-// 管理画面: カテゴリ（一覧と同じ画面で作成・編集する）
+// Admin: categories (created and edited on the same screen as the list)
 import { computed, reactive, ref, watch } from 'vue';
 import { api, errorMessage } from '../api.js';
 import { hasRole } from '../auth.js';
@@ -19,7 +19,7 @@ export const AdminCategoriesPage = {
     const errors = reactive({ name: '', slug: '' });
     const slugTouched = ref(false);
     const canManage = computed(() => hasRole('admin', 'editor'));
-    // 「未分類」は記事の既定のカテゴリ。スラッグは変更できない（DB でも禁止している）
+    // The "uncategorized" category is the default for posts. Its slug cannot be changed (the DB forbids it too)
     const isDefault = computed(() => form.id !== null && list.value.some((c) => c.category_id === form.id && c.slug === 'uncategorized'));
 
     async function load() {
@@ -57,8 +57,8 @@ export const AdminCategoriesPage = {
     }
 
     async function save() {
-      errors.name = form.name.trim() ? '' : '名前を入力してください。';
-      errors.slug = isValidSlug(form.slug.trim()) ? '' : 'スラッグは英小文字・数字・ハイフンで入力してください。';
+      errors.name = form.name.trim() ? '' : 'Name is required.';
+      errors.slug = isValidSlug(form.slug.trim()) ? '' : 'Slug may contain only lowercase letters, numbers and hyphens.';
       if (errors.name || errors.slug) return;
       state.saving = true;
       state.error = '';
@@ -66,10 +66,10 @@ export const AdminCategoriesPage = {
       try {
         if (form.id === null) {
           await api.post('/api/admin/categories', body);
-          notify(`カテゴリ「${body.name}」を作成しました。`);
+          notify(`Category "${body.name}" created.`);
         } else {
           await api.put(`/api/admin/categories/${form.id}`, body);
-          notify(`カテゴリ「${body.name}」を保存しました。`);
+          notify(`Category "${body.name}" saved.`);
         }
         reset();
         await load();
@@ -81,11 +81,11 @@ export const AdminCategoriesPage = {
     }
 
     async function remove(c) {
-      const note = c.post_count > 0 ? `\n${c.post_count} 件の記事からこのカテゴリが外れます。` : '';
-      if (!window.confirm(`カテゴリ「${c.name}」を削除しますか？${note}`)) return;
+      const note = c.post_count > 0 ? `\nIt will be removed from ${c.post_count} post(s).` : '';
+      if (!window.confirm(`Delete the category "${c.name}"?${note}`)) return;
       try {
         await api.del(`/api/admin/categories/${c.category_id}`);
-        notify(`カテゴリ「${c.name}」を削除しました。`);
+        notify(`Category "${c.name}" deleted.`);
         if (form.id === c.category_id) reset();
         await load();
       } catch (err) {

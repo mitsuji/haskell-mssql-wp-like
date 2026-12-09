@@ -1,9 +1,9 @@
--- | 'SqlValue' の行と "WpLike.Model" の型の変換
+-- | Conversion between 'SqlValue' rows and "WpLike.Model" types
 --
--- HDBC の行は @[SqlValue]@。列の順序は各 SELECT 文の列の並びに合わせる。
--- 型が合わない値はプログラムの誤りなので、'fromSql' と同じく例外にする。
+-- An HDBC row is @[SqlValue]@. The column order matches the column list of each SELECT statement.
+-- A value of the wrong type is a programming error, so it raises an exception, like 'fromSql'.
 module WpLike.Backend.HDBC.Convert
-  ( -- * 値
+  ( -- * Values
     int
   , text
   , maybeText
@@ -12,7 +12,7 @@ module WpLike.Backend.HDBC.Convert
   , maybeUtcTime
   , role
   , postStatus
-    -- * 行
+    -- * Rows
   , userColumns
   , toUser
   , postColumns
@@ -21,7 +21,7 @@ module WpLike.Backend.HDBC.Convert
   , toCategoryRow
   , categoryColumns
   , toCategory
-    -- * パラメーター
+    -- * Parameters
   , textParam
   , maybeParam
   ) where
@@ -44,7 +44,7 @@ maybeText = fmap T.pack . fromSql
 bool :: SqlValue -> Bool
 bool = fromSql
 
--- | datetime2 の列は 'SqlLocalTime'（タイムゾーンなし）で返る。DB には UTC で入れている。
+-- | datetime2 columns come back as 'SqlLocalTime' (no time zone). The DB stores UTC.
 utcTime :: SqlValue -> UTCTime
 utcTime v = localTimeToUTC utc (fromSql v :: LocalTime)
 
@@ -66,7 +66,7 @@ maybeParam = maybe SqlNull
 
 ------------------------------------------------------------------------------
 
--- | 'toUser' が受け取る列（テーブルの別名 u）
+-- | Columns taken by 'toUser' (table alias u)
 userColumns :: String
 userColumns =
   "u.user_id, u.login_name, u.email, u.display_name, u.role, u.is_active, u.created_at, u.updated_at"
@@ -86,7 +86,7 @@ toUser = \case
       }
   row -> error ("unexpected user row: " <> show row)
 
--- | 'toPost' が受け取る列（posts p と users u の結合）。カテゴリは別に読む
+-- | Columns taken by 'toPost' (join of posts p and users u). Categories are read separately
 postColumns :: String
 postColumns =
   "p.post_id, p.author_id, u.display_name, p.title, p.slug, p.excerpt, p.content, p.status,"
@@ -111,7 +111,7 @@ toPost cats = \case
       }
   row -> error ("unexpected post row: " <> show row)
 
--- | 記事に付いたカテゴリの行: post_id, category_id, name, slug
+-- | A row of a category attached to a post: post_id, category_id, name, slug
 data CategoryRow = CategoryRow Int CategoryRef
 
 toCategoryRow :: [SqlValue] -> CategoryRow
@@ -119,7 +119,7 @@ toCategoryRow = \case
   [p, c, n, s] -> CategoryRow (int p) CategoryRef {categoryId = int c, name = text n, slug = text s}
   row -> error ("unexpected category row: " <> show row)
 
--- | 'toCategory' が受け取る列（テーブルの別名 c）
+-- | Columns taken by 'toCategory' (table alias c)
 categoryColumns :: String
 categoryColumns = "c.category_id, c.name, c.slug, c.description, c.created_at, c.updated_at"
 

@@ -1,9 +1,9 @@
 /*
  * 50_test_posts.sql
- *   記事関連ストアドの単体テスト（テストクラス test_posts）
+ *   Unit tests for the post stored procedures (test class test_posts)
  *
- *   テストは app_owner で実行し、テスト対象を呼ぶところだけ app_reader に切り替える。
- *   SetUp でユーザーとカテゴリを用意する（各テストの中で ID を名前から引く）。
+ *   Tests run as app_owner and switch to app_reader only where the code under test is called.
+ *   SetUp creates users and categories (each test looks up IDs by name).
  */
 :on error exit
 SET NOCOUNT ON;
@@ -29,13 +29,13 @@ BEGIN
     EXEC test_util.add_user N'other',    'author';
     EXEC test_util.add_user N'inactive', 'author', 0;
 
-    EXEC test_util.add_category N'未分類', 'uncategorized';
+    EXEC test_util.add_category N'Uncategorized', 'uncategorized';
     EXEC test_util.add_category N'技術',   'tech';
     EXEC test_util.add_category N'生活',   'life';
 END;
 GO
 
--- 名前から ID を引く小さなヘルパー（このテストクラス専用）
+-- Small helper that looks up an ID by name (for this test class only)
 CREATE FUNCTION test_posts.user_id_of (@login_name nvarchar(60))
 RETURNS TABLE
 AS
@@ -52,7 +52,7 @@ GO
  * post_create
  * ------------------------------------------------------------------------ */
 
--- 既定は下書き。著者は呼び出したユーザー、カテゴリ未指定なら「未分類」
+-- Defaults to draft. The author is the calling user; with no categories given, "Uncategorized"
 CREATE PROCEDURE test_posts.[test post_create inserts a draft by the actor in uncategorized]
 AS
 BEGIN
@@ -73,7 +73,7 @@ BEGIN
                             status varchar(20), published_at datetime2(3), categories_json nvarchar(max));
     INSERT INTO #expected VALUES
         (@author, N'name of author', N'はじめての記事', 'first-post', NULL, N'<p>本文</p>', 'draft', NULL,
-         CONCAT(N'[{"category_id":', @uncategorized, N',"name":"未分類","slug":"uncategorized"}]'));
+         CONCAT(N'[{"category_id":', @uncategorized, N',"name":"Uncategorized","slug":"uncategorized"}]'));
     EXEC tSQLt.AssertEqualsTable N'#expected', N'#actual';
 END;
 GO
@@ -113,7 +113,7 @@ BEGIN
 END;
 GO
 
--- category_ids は JSON 配列。重複は 1 件にまとめる
+-- category_ids is a JSON array. Duplicates are collapsed into one
 CREATE PROCEDURE test_posts.[test post_create links the given categories once each]
 AS
 BEGIN
@@ -267,7 +267,7 @@ BEGIN
     DECLARE @title nvarchar(200) = (SELECT title FROM app.posts WHERE post_id = @post);
     DECLARE @author_after int = (SELECT author_id FROM app.posts WHERE post_id = @post);
     EXEC tSQLt.AssertEqualsString N'編集者が修正', @title;
-    EXEC tSQLt.AssertEquals @author, @author_after;   -- 著者は変わらない
+    EXEC tSQLt.AssertEquals @author, @author_after;   -- author does not change
 END;
 GO
 
@@ -296,7 +296,7 @@ BEGIN
 END;
 GO
 
--- category_ids が NULL ならカテゴリは変えない。'[]' なら「未分類」に戻す
+-- If category_ids is NULL, categories are unchanged. If '[]', reset to "Uncategorized"
 CREATE PROCEDURE test_posts.[test post_update keeps categories for null and resets to uncategorized for empty]
 AS
 BEGIN
@@ -321,7 +321,7 @@ BEGIN
 END;
 GO
 
--- 公開済みの記事を日時なしで更新しても、元の公開日時を保つ
+-- Updating a published post without a date keeps the original publish date
 CREATE PROCEDURE test_posts.[test post_update keeps the existing published_at]
 AS
 BEGIN
@@ -416,7 +416,7 @@ BEGIN
 END;
 GO
 
--- 公開中（status = published かつ公開日時が過去）の記事だけを返す
+-- Returns only currently published posts (status = published and publish date in the past)
 CREATE PROCEDURE test_posts.[test post_get_published returns only visible posts]
 AS
 BEGIN
@@ -448,7 +448,7 @@ GO
  * post_list
  * ------------------------------------------------------------------------ */
 
--- 管理画面用: 状態を問わず、更新日時の新しい順
+-- Admin console: any status, most recently updated first
 CREATE PROCEDURE test_posts.[test post_list returns all statuses ordered by updated_at desc]
 AS
 BEGIN
@@ -495,7 +495,7 @@ BEGIN
     INSERT INTO @by_status   EXEC app.post_list @status = 'draft';
     INSERT INTO @by_author   EXEC app.post_list @author_id = @other;
     INSERT INTO @by_category EXEC app.post_list @category_id = @tech;
-    INSERT INTO @by_search   EXEC app.post_list @search = N' Haskell ';    -- タイトルと本文の部分一致
+    INSERT INTO @by_search   EXEC app.post_list @search = N' Haskell ';    -- substring match on title and content
     INSERT INTO @combined    EXEC app.post_list @status = 'draft', @category_id = @tech;
     REVERT;
 
@@ -546,7 +546,7 @@ GO
  * post_list_published
  * ------------------------------------------------------------------------ */
 
--- 公開側: 公開中の記事だけを公開日時の新しい順に
+-- Public site: only currently published posts, most recently published first
 CREATE PROCEDURE test_posts.[test post_list_published returns visible posts ordered by published_at desc]
 AS
 BEGIN

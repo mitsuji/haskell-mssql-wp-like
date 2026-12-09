@@ -1,9 +1,9 @@
-// 複数の画面で使う小さな部品
+// Small components shared by several screens
 import { computed } from 'vue';
 import { useRoute } from 'vue-router';
 import { pageCount, statusLabels } from './format.js';
 
-/** ページ送り。?page= を書き換えたリンクを出す */
+/** Pagination. Renders links with ?page= rewritten */
 export const AppPager = {
   name: 'AppPager',
   template: '#tpl-pager',
@@ -20,7 +20,7 @@ export const AppPager = {
   },
 };
 
-/** 記事の状態のバッジ */
+/** Post status badge */
 export const StatusBadge = {
   name: 'StatusBadge',
   template: '#tpl-status-badge',

@@ -1,35 +1,35 @@
 /*
  * 05_create_procedures.sql
- *   ストアドプロシージャの作成（CREATE OR ALTER なので何度でも実行可）
+ *   Creates the stored procedures (CREATE OR ALTER, so safe to run repeatedly).
  *
- *   Web アプリ (app_web_role) はスキーマ app の SELECT と EXECUTE だけを持つ。
- *   追加・更新・削除はすべてここのストアド経由で行う（所有権の連鎖）。
- *   読み取りはストアドでも、テーブルや fn_user_rows / fn_post_rows への直接の
- *   SELECT でもよい（password_hash 列と sessions テーブルは直接読めない）。
+ *   The web app (app_web_role) has only SELECT and EXECUTE on schema app.
+ *   All inserts/updates/deletes go through the stored procedures here (ownership chaining).
+ *   Reads may use the stored procedures or SELECT directly from the tables or
+ *   fn_user_rows / fn_post_rows (the password_hash column and sessions table cannot be read directly).
  *
- *   規約
- *   - 結果は 0 個または 1 個の結果セットで返す（出力パラメータ・戻り値は使わない）。
- *   - 一覧系は最後の列に total_count（ページングなしの総件数）を付ける。
- *   - トランザクションを張るものは TRY/CATCH で囲み、エラー時はロールバックして再スローする。
- *     呼び出し側がすでにトランザクションを開始している場合（tSQLt のテストや、
- *     複数のストアドをまとめて呼ぶ場合）は入れ子にせずセーブポイントを使い、
- *     自分が開始したトランザクションだけを自分でロールバックする。
- *     （XACT_ABORT ON なのでエラー時は外側もコミット不能になる。外側のロールバックは
- *       呼び出し側が行う。@@TRANCOUNT は呼び出し前後で変わらない。）
- *   - DB は READ_COMMITTED_SNAPSHOT ON。読み取りにロックヒント (NOLOCK など) は付けない。
- *     ロックヒントを使うのは、行をまたぐ不変条件（最後の admin）を守る箇所だけ。
- *   - 業務エラーは THROW で返す。Haskell 側はエラー番号で判別する。
- *       50001 : 入力値が不正
- *       50002 : 重複（ログイン名・メールアドレス・スラッグ・カテゴリ名）
- *       50003 : 対象が存在しない
- *       50004 : 権限がない
- *       50005 : 状態の競合（最後の管理者、記事を持つユーザーの削除 など）
- *   - 記事の編集権限は DB 側でも検査する（fn_can_edit_post）。
- *   - スカラー関数はスキーマ名必須なので使わない。判定はインライン TVF を
- *     (SELECT 列 FROM fn_x(...)) の形で呼ぶ。
- *     ユーザー管理・カテゴリ管理の権限（admin / editor）はアプリ側で検査する。
+ *   Conventions
+ *   - Return zero or one result set (no output parameters or return values).
+ *   - List procedures add total_count (total row count without paging) as the last column.
+ *   - Procedures that open a transaction wrap it in TRY/CATCH and roll back and rethrow on error.
+ *     If the caller has already started a transaction (tSQLt tests, or calling
+ *     several stored procedures together), they use a savepoint instead of nesting,
+ *     and roll back only the transaction they started themselves.
+ *     (With XACT_ABORT ON, an error makes the outer transaction uncommittable too. The caller
+ *      rolls back the outer transaction. @@TRANCOUNT is the same before and after the call.)
+ *   - The DB has READ_COMMITTED_SNAPSHOT ON. Do not put lock hints (NOLOCK etc.) on reads.
+ *     Lock hints are used only where a cross-row invariant (the last admin) must be enforced.
+ *   - Business errors are returned with THROW. The Haskell side distinguishes them by error number.
+ *       50001 : invalid input
+ *       50002 : duplicate (login name, email address, slug, category name)
+ *       50003 : target does not exist
+ *       50004 : permission denied
+ *       50005 : state conflict (the last admin, deleting a user who has posts, etc.)
+ *   - Post edit permission is also checked in the DB (fn_can_edit_post).
+ *   - Scalar functions are not used because they require the schema name. Predicates are inline
+ *     TVFs called in the form (SELECT col FROM fn_x(...)).
+ *     User management and category management permissions (admin / editor) are checked by the app.
  *
- *   sqlcmd 変数: DB_NAME
+ *   sqlcmd variables: DB_NAME
  */
 :on error exit
 SET NOCOUNT ON;
@@ -42,11 +42,11 @@ EXECUTE AS USER = N'app_owner';
 GO
 
 /* ===========================================================================
- * ユーザー
+ * Users
  * ======================================================================== */
 
 ------------------------------------------------------------------------------
--- user_create : ユーザーを作成して fn_user_rows の行を返す
+-- user_create : creates a user and returns its fn_user_rows row
 ------------------------------------------------------------------------------
 CREATE OR ALTER PROCEDURE user_create
     @login_name    nvarchar(60),
@@ -86,9 +86,9 @@ END;
 GO
 
 ------------------------------------------------------------------------------
--- user_update : プロフィール・権限・有効フラグを更新して行を返す
---   最後の有効な admin を降格・無効化することはできない (50005)
---   無効化したユーザーのセッションは削除する
+-- user_update : updates profile, role, and active flag and returns the row
+--   The last active admin cannot be demoted or deactivated (50005)
+--   Sessions of a deactivated user are deleted
 ------------------------------------------------------------------------------
 CREATE OR ALTER PROCEDURE user_update
     @user_id      int,
@@ -100,11 +100,11 @@ AS
 BEGIN
     SET NOCOUNT ON;
     SET XACT_ABORT ON;
-    -- 「最後の admin」の判定は行をまたぐ不変条件なので、版を読むだけでは守れない
-    -- （SNAPSHOT / READ_COMMITTED_SNAPSHOT では、同時に 2 人を降格すると互いに
-    --   「もう一人の admin がいる」と見えてしまう）。呼び出し側の分離レベルに
-    -- 関係なくロックで判定するため、このプロシージャ内は READ COMMITTED にして
-    -- UPDLOCK, HOLDLOCK で読む（プロシージャを抜けると元の分離レベルに戻る）。
+    -- "The last admin" check is an invariant spanning rows, so reading row versions cannot enforce it
+    -- (under SNAPSHOT / READ_COMMITTED_SNAPSHOT, demoting two admins concurrently lets each one
+    --  see "there is another admin"). To decide with locks regardless of the caller's isolation
+    -- level, this procedure switches to READ COMMITTED and reads with UPDLOCK, HOLDLOCK
+    -- (the original isolation level is restored when the procedure exits).
     SET TRANSACTION ISOLATION LEVEL READ COMMITTED;
 
     SET @email        = TRIM(@email);
@@ -169,8 +169,8 @@ END;
 GO
 
 ------------------------------------------------------------------------------
--- user_set_password : パスワードハッシュを更新し、そのユーザーの全セッションを削除する
---   （自分で変更した場合はアプリ側で新しいセッションを作り直す）
+-- user_set_password : updates the password hash and deletes all of that user's sessions
+--   (if users change their own password, the app creates a new session)
 ------------------------------------------------------------------------------
 CREATE OR ALTER PROCEDURE user_set_password
     @user_id       int,
@@ -216,7 +216,7 @@ END;
 GO
 
 ------------------------------------------------------------------------------
--- user_get : ユーザー 1 件（存在しなければ 0 行）
+-- user_get : one user (0 rows if not found)
 ------------------------------------------------------------------------------
 CREATE OR ALTER PROCEDURE user_get
     @user_id int
@@ -228,9 +228,9 @@ END;
 GO
 
 ------------------------------------------------------------------------------
--- user_get_auth : ログイン認証用。ログイン名またはメールアドレスで検索し、
---                 fn_user_rows の列 + password_hash を返す（0 行なら該当なし）
---   ハッシュの照合と is_active の確認はアプリ側で行う。
+-- user_get_auth : for login authentication. Looks up by login name or email address and
+--                 returns the fn_user_rows columns + password_hash (0 rows if not found)
+--   Hash verification and the is_active check are done by the app.
 ------------------------------------------------------------------------------
 CREATE OR ALTER PROCEDURE user_get_auth
     @login nvarchar(254)
@@ -248,7 +248,7 @@ END;
 GO
 
 ------------------------------------------------------------------------------
--- user_list : ユーザー一覧（user_id 順、ページング）
+-- user_list : list of users (ordered by user_id, paged)
 ------------------------------------------------------------------------------
 CREATE OR ALTER PROCEDURE user_list
     @offset int = 0,
@@ -268,9 +268,9 @@ END;
 GO
 
 ------------------------------------------------------------------------------
--- user_delete : ユーザーを削除する
---   記事を持つユーザーは @reassign_to_user_id を指定して記事を引き継がせる必要がある。
---   最後の有効な admin は削除できない。
+-- user_delete : deletes a user
+--   A user who has posts requires @reassign_to_user_id to hand the posts over.
+--   The last active admin cannot be deleted.
 ------------------------------------------------------------------------------
 CREATE OR ALTER PROCEDURE user_delete
     @user_id             int,
@@ -279,11 +279,11 @@ AS
 BEGIN
     SET NOCOUNT ON;
     SET XACT_ABORT ON;
-    -- 「最後の admin」の判定は行をまたぐ不変条件なので、版を読むだけでは守れない
-    -- （SNAPSHOT / READ_COMMITTED_SNAPSHOT では、同時に 2 人を降格すると互いに
-    --   「もう一人の admin がいる」と見えてしまう）。呼び出し側の分離レベルに
-    -- 関係なくロックで判定するため、このプロシージャ内は READ COMMITTED にして
-    -- UPDLOCK, HOLDLOCK で読む（プロシージャを抜けると元の分離レベルに戻る）。
+    -- "The last admin" check is an invariant spanning rows, so reading row versions cannot enforce it
+    -- (under SNAPSHOT / READ_COMMITTED_SNAPSHOT, demoting two admins concurrently lets each one
+    --  see "there is another admin"). To decide with locks regardless of the caller's isolation
+    -- level, this procedure switches to READ COMMITTED and reads with UPDLOCK, HOLDLOCK
+    -- (the original isolation level is restored when the procedure exits).
     SET TRANSACTION ISOLATION LEVEL READ COMMITTED;
 
     IF @reassign_to_user_id = @user_id
@@ -322,7 +322,7 @@ BEGIN
             WHERE author_id = @user_id;
         END
 
-        DELETE FROM users WHERE user_id = @user_id;  -- sessions は ON DELETE CASCADE
+        DELETE FROM users WHERE user_id = @user_id;  -- sessions: ON DELETE CASCADE
 
         IF @outer_trancount = 0 COMMIT TRANSACTION;
     END TRY
@@ -341,18 +341,18 @@ END;
 GO
 
 /* ===========================================================================
- * セッション
+ * Sessions
  * ======================================================================== */
 
 ------------------------------------------------------------------------------
--- session_create : セッションを作成して expires_at を返す
---   @session_id : クッキーのトークンの SHA-256 (32 bytes)
---   ついでに期限切れセッションを掃除する。
+-- session_create : creates a session and returns expires_at
+--   @session_id : SHA-256 of the cookie token (32 bytes)
+--   Also cleans up expired sessions.
 ------------------------------------------------------------------------------
 CREATE OR ALTER PROCEDURE session_create
     @session_id  binary(32),
     @user_id     int,
-    @ttl_minutes int = 20160   -- 14 日
+    @ttl_minutes int = 20160   -- 14 days
 AS
 BEGIN
     SET NOCOUNT ON;
@@ -377,8 +377,8 @@ END;
 GO
 
 ------------------------------------------------------------------------------
--- session_get_user : 有効なセッションのユーザーを返す（fn_user_rows の列 + expires_at）
---   期限切れ・無効ユーザーの場合は 0 行。
+-- session_get_user : returns the user of a valid session (fn_user_rows columns + expires_at)
+--   0 rows if the session is expired or the user is inactive.
 ------------------------------------------------------------------------------
 CREATE OR ALTER PROCEDURE session_get_user
     @session_id binary(32)
@@ -396,7 +396,7 @@ END;
 GO
 
 ------------------------------------------------------------------------------
--- session_delete : ログアウト
+-- session_delete : logout
 ------------------------------------------------------------------------------
 CREATE OR ALTER PROCEDURE session_delete
     @session_id binary(32)
@@ -408,9 +408,9 @@ END;
 GO
 
 ------------------------------------------------------------------------------
--- session_delete_user : ユーザーのすべてのセッションを削除する
---   テーブルへ直接書き込むバックエンド（../server の hrr / persistent）が、パスワードの変更や
---   ユーザーの無効化のときに使う（sessions は Web 用ロールから直接読み書きできないので）。
+-- session_delete_user : deletes all sessions of a user
+--   Used by the backends that write tables directly (hrr / persistent in ../server) when a password
+--   changes or a user is deactivated (the web roles cannot read or write sessions directly).
 ------------------------------------------------------------------------------
 CREATE OR ALTER PROCEDURE session_delete_user
     @user_id int
@@ -422,7 +422,7 @@ END;
 GO
 
 ------------------------------------------------------------------------------
--- session_purge_expired : 期限切れセッションの一括削除（定期実行用）
+-- session_purge_expired : bulk-deletes expired sessions (for scheduled runs)
 ------------------------------------------------------------------------------
 CREATE OR ALTER PROCEDURE session_purge_expired
 AS
@@ -433,13 +433,13 @@ END;
 GO
 
 /* ===========================================================================
- * カテゴリ
+ * Categories
  * ======================================================================== */
 
 ------------------------------------------------------------------------------
--- category_list : カテゴリ一覧（名前順）
---   列: category_id, name, slug, description, created_at, updated_at,
---       post_count（全記事数）, published_post_count（公開中の記事数）
+-- category_list : list of categories (ordered by name)
+--   Columns: category_id, name, slug, description, created_at, updated_at,
+--            post_count (all posts), published_post_count (currently published posts)
 ------------------------------------------------------------------------------
 CREATE OR ALTER PROCEDURE category_list
 AS
@@ -466,8 +466,8 @@ END;
 GO
 
 ------------------------------------------------------------------------------
--- category_create : カテゴリを作成して行を返す
---   列: category_id, name, slug, description, created_at, updated_at
+-- category_create : creates a category and returns the row
+--   Columns: category_id, name, slug, description, created_at, updated_at
 ------------------------------------------------------------------------------
 CREATE OR ALTER PROCEDURE category_create
     @name        nvarchar(100),
@@ -502,9 +502,9 @@ END;
 GO
 
 ------------------------------------------------------------------------------
--- category_update : カテゴリを更新して行を返す
---   「未分類」(slug = 'uncategorized') のスラッグは変更できない (50005)。名前・説明は変更できる。
---   post_create / post_update が既定のカテゴリをこのスラッグで探すので。
+-- category_update : updates a category and returns the row
+--   The slug of "Uncategorized" (slug = 'uncategorized') cannot be changed (50005). Name and description can.
+--   This is because post_create / post_update look up the default category by this slug.
 ------------------------------------------------------------------------------
 CREATE OR ALTER PROCEDURE category_update
     @category_id int,
@@ -546,9 +546,9 @@ END;
 GO
 
 ------------------------------------------------------------------------------
--- category_delete : カテゴリを削除する（記事との関連は ON DELETE CASCADE で消える）
---   「未分類」(slug = 'uncategorized') は削除できない (50005)。
---   カテゴリを指定しない記事の既定のカテゴリなので（post_create / post_update が使う）。
+-- category_delete : deletes a category (links to posts are removed by ON DELETE CASCADE)
+--   "Uncategorized" (slug = 'uncategorized') cannot be deleted (50005).
+--   It is the default category for posts with no category specified (used by post_create / post_update).
 ------------------------------------------------------------------------------
 CREATE OR ALTER PROCEDURE category_delete
     @category_id int
@@ -571,15 +571,15 @@ END;
 GO
 
 /* ===========================================================================
- * 記事
+ * Posts
  * ======================================================================== */
 
 ------------------------------------------------------------------------------
--- post_create : 記事を作成して fn_post_rows の行を返す
---   @actor_user_id : 作成者（著者になる）
+-- post_create : creates a post and returns its fn_post_rows row
+--   @actor_user_id : creator (becomes the author)
 --   @status        : draft / published / private
---   @published_at  : 公開日時 (UTC)。status = published で NULL なら現在時刻。
---   @category_ids  : カテゴリ ID の JSON 配列 '[1,2]'。NULL または空なら「未分類」。
+--   @published_at  : publish date/time (UTC). If NULL with status = published, the current time.
+--   @category_ids  : JSON array of category IDs '[1,2]'. If NULL or empty, "Uncategorized".
 ------------------------------------------------------------------------------
 CREATE OR ALTER PROCEDURE post_create
     @actor_user_id int,
@@ -663,9 +663,9 @@ END;
 GO
 
 ------------------------------------------------------------------------------
--- post_update : 記事を更新して fn_post_rows の行を返す（全項目置き換え）
---   @published_at : status = published で NULL なら、既存の公開日時か現在時刻。
---   @category_ids : NULL ならカテゴリは変更しない。'[]' なら「未分類」に戻す。
+-- post_update : updates a post and returns its fn_post_rows row (replaces all fields)
+--   @published_at : if NULL with status = published, the existing publish time or the current time.
+--   @category_ids : if NULL, categories are unchanged. If '[]', reset to "Uncategorized".
 ------------------------------------------------------------------------------
 CREATE OR ALTER PROCEDURE post_update
     @actor_user_id int,
@@ -761,7 +761,7 @@ END;
 GO
 
 ------------------------------------------------------------------------------
--- post_delete : 記事を削除する
+-- post_delete : deletes a post
 ------------------------------------------------------------------------------
 CREATE OR ALTER PROCEDURE post_delete
     @actor_user_id int,
@@ -776,12 +776,12 @@ BEGIN
     IF (SELECT can_edit FROM fn_can_edit_post(@actor_user_id, @post_id)) = 0
         THROW 50004, N'permission denied.', 1;
 
-    DELETE FROM posts WHERE post_id = @post_id;  -- post_categories は ON DELETE CASCADE
+    DELETE FROM posts WHERE post_id = @post_id;  -- post_categories: ON DELETE CASCADE
 END;
 GO
 
 ------------------------------------------------------------------------------
--- post_get : 管理画面用。状態に関係なく記事 1 件（0 行なら該当なし）
+-- post_get : for the admin console. One post regardless of status (0 rows if not found)
 ------------------------------------------------------------------------------
 CREATE OR ALTER PROCEDURE post_get
     @post_id int
@@ -793,7 +793,7 @@ END;
 GO
 
 ------------------------------------------------------------------------------
--- post_get_published : 公開側。公開中の記事をスラッグで 1 件（0 行なら該当なし）
+-- post_get_published : public site. One published post by slug (0 rows if not found)
 ------------------------------------------------------------------------------
 CREATE OR ALTER PROCEDURE post_get_published
     @slug varchar(200)
@@ -810,8 +810,8 @@ END;
 GO
 
 ------------------------------------------------------------------------------
--- post_list : 管理画面用の記事一覧（更新日時の新しい順、ページング）
---   各条件は NULL なら絞り込まない。@search はタイトル・本文の部分一致。
+-- post_list : list of posts for the admin console (most recently updated first, paged)
+--   Each filter is skipped when NULL. @search is a substring match on title and content.
 ------------------------------------------------------------------------------
 CREATE OR ALTER PROCEDURE post_list
     @status      varchar(20)   = NULL,
@@ -842,8 +842,8 @@ END;
 GO
 
 ------------------------------------------------------------------------------
--- post_list_published : 公開側の記事一覧（公開日時の新しい順、ページング）
---   @category_slug : NULL なら全カテゴリ
+-- post_list_published : list of posts for the public site (most recently published first, paged)
+--   @category_slug : NULL means all categories
 ------------------------------------------------------------------------------
 CREATE OR ALTER PROCEDURE post_list_published
     @category_slug varchar(200) = NULL,

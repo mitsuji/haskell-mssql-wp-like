@@ -1,4 +1,4 @@
-/* wp-like — 公開側と管理画面の共通スタイル */
+/* wp-like — shared styles for the public site and the admin screens */
 
 :root {
   --c-text: #1f2328;
@@ -45,7 +45,7 @@ code { font-family: var(--mono); font-size: 0.9em; background: var(--c-bg); padd
 
 .container { width: 100%; max-width: 1080px; margin: 0 auto; padding: 0 20px; }
 
-/* ===== ボタン・フォーム ===== */
+/* ===== Buttons and forms ===== */
 
 .button {
   display: inline-flex;
@@ -117,7 +117,7 @@ fieldset.plain { border: 0; padding: 0; margin: 0; min-width: 0; }
 .alert-error { background: #fdecea; border-color: #f5c2c0; color: #8c1d18; }
 .alert-info { background: #eaf2ff; border-color: #c5d9fb; color: #1b449c; }
 
-/* ===== バッジ・タグ ===== */
+/* ===== Badges and tags ===== */
 
 .badge, .role {
   display: inline-block; padding: 0.05em 0.6em; border-radius: 999px; font-size: 12px; font-weight: 600;
@@ -139,7 +139,7 @@ fieldset.plain { border: 0; padding: 0; margin: 0; min-width: 0; }
 }
 a.tag:hover { background: #e2e8f0; text-decoration: none; }
 
-/* ===== 通知 ===== */
+/* ===== Notifications ===== */
 
 .toasts { position: fixed; top: 58px; right: 16px; z-index: 100; display: flex; flex-direction: column; gap: 8px; max-width: min(420px, calc(100vw - 32px)); }
 .toast {
@@ -152,14 +152,14 @@ a.tag:hover { background: #e2e8f0; text-decoration: none; }
 .toast span { flex: 1; }
 .toast-close { border: 0; background: none; font-size: 18px; line-height: 1; cursor: pointer; color: var(--c-muted); }
 
-/* ===== ページ送り ===== */
+/* ===== Pagination ===== */
 
 .pager { display: flex; align-items: center; justify-content: center; gap: 1rem; margin: 1.5rem 0; font-size: 14px; }
 .pager-link { padding: 0.3em 0.9em; border: 1px solid var(--c-border); border-radius: var(--radius); background: var(--c-surface); }
 .pager-link.disabled { color: var(--c-muted); opacity: 0.5; }
 .pager-info { color: var(--c-muted); }
 
-/* ===== 公開側 ===== */
+/* ===== Public site ===== */
 
 .site { min-height: 100vh; display: flex; flex-direction: column; background: var(--c-surface); }
 .site-header { border-bottom: 1px solid var(--c-border); background: var(--c-surface); }
@@ -207,7 +207,7 @@ a.tag:hover { background: #e2e8f0; text-decoration: none; }
 .not-found h1 { font-size: 28px; }
 .not-found p { color: var(--c-muted); }
 
-/* ===== ログイン ===== */
+/* ===== Login ===== */
 
 .login-page { min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 20px; background: linear-gradient(160deg, #eef2f9 0%, #f6f8fa 60%); }
 .login-box { width: 100%; max-width: 380px; background: var(--c-surface); padding: 2rem; border-radius: 10px; box-shadow: 0 8px 32px rgba(31, 35, 40, 0.1); }
@@ -216,7 +216,7 @@ a.tag:hover { background: #e2e8f0; text-decoration: none; }
 .login-heading { text-align: center; font-size: 15px; font-weight: 500; color: var(--c-muted); margin: 0.3rem 0 1.5rem; }
 .login-back { display: block; text-align: center; margin-top: 1.2rem; font-size: 13px; }
 
-/* ===== 管理画面 ===== */
+/* ===== Admin screens ===== */
 
 .admin {
   display: grid;
@@ -285,7 +285,7 @@ a.tag:hover { background: #e2e8f0; text-decoration: none; }
 .split { display: grid; grid-template-columns: 320px minmax(0, 1fr); gap: 24px; align-items: start; }
 .split-list { min-width: 0; }
 
-/* ===== 狭い画面 ===== */
+/* ===== Narrow screens ===== */
 
 @media (max-width: 860px) {
   .site-body { grid-template-columns: 1fr; gap: 32px; }

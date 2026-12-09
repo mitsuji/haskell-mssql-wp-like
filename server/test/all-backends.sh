@@ -1,25 +1,25 @@
 #!/usr/bin/env bash
 #
-# 各バックエンドで、DB を作り直してサーバーを起動し、スモークテスト・E2E テスト・業務ルールのテストを流す
-#   業務ルールのテスト（test/rules.sh）は、出力がストアドで書き込む版の結果（test/rules.expected）と
-#   同じになることを確かめる。
+# For each backend: recreate the DB, start the server, and run the smoke, E2E and business-rule tests.
+#   The business-rule test (test/rules.sh) checks that its output matches the result of the
+#   stored-procedure backends (test/rules.expected).
 #
-#   使い方: test/all-backends.sh [バックエンド...]   （省略時はすべて）
+#   Usage: test/all-backends.sh [backend...]   (all if omitted)
 #
-#   必要な環境変数:
-#     SQLCMDPASSWORD   sa のパスワード（../sql/setup.sh 用。SQLCMD_CONTAINER なども同様に渡る）
-#     APP_PASSWORD     Web 用ログインのパスワード（setup.sh が作る。mssql-simple / hdbc が接続に使う）
-#     WRITER_PASSWORD  直接書き込み用ログインのパスワード（setup.sh が作る。hrr / persistent が接続に使う）
-#   任意:
-#     PORT (既定 3000) / E2E=0 で E2E を省略 / LOG_DIR (既定: 一時ディレクトリ)
+#   Required environment variables:
+#     SQLCMDPASSWORD   sa password (for ../sql/setup.sh; SQLCMD_CONTAINER etc. are passed through too)
+#     APP_PASSWORD     password of the web login (created by setup.sh; used by mssql-simple / hdbc)
+#     WRITER_PASSWORD  password of the direct-write login (created by setup.sh; used by hrr / persistent)
+#   Optional:
+#     PORT (default 3000) / E2E=0 to skip E2E / LOG_DIR (default: a temporary directory)
 #
 set -uo pipefail
 
 cd "$(dirname "$0")/.."
 SERVER_DIR=$PWD
-: "${SQLCMDPASSWORD:?SQLCMDPASSWORD を設定してください}"
-: "${APP_PASSWORD:?APP_PASSWORD を設定してください}"
-: "${WRITER_PASSWORD:?WRITER_PASSWORD を設定してください}"
+: "${SQLCMDPASSWORD:?set SQLCMDPASSWORD}"
+: "${APP_PASSWORD:?set APP_PASSWORD}"
+: "${WRITER_PASSWORD:?set WRITER_PASSWORD}"
 export WRITER_PASSWORD
 PORT="${PORT:-3000}"
 BASE_URL="http://localhost:$PORT"
@@ -44,7 +44,7 @@ for backend in "${backends[@]}"; do
   echo "=== $backend"
   log="$LOG_DIR/$backend"
 
-  # 先にビルドしておく（起動待ちの時間にビルドが入らないように）
+  # Build first (so the build does not eat into the startup wait)
   if ! (cd "$backend" && cabal build -v0 "exe:wp-like-server-$backend") > "$log.build.log" 2>&1; then
     echo "  build: FAILED ($log.build.log)"
     result[$backend]=build-failed
@@ -92,7 +92,7 @@ for backend in "${backends[@]}"; do
 
   BASE_URL=$BASE_URL test/rules.sh > "$log.rules.out" 2> "$log.rules.err"
   if diff -u test/rules.expected "$log.rules.out" > "$log.rules.diff"; then
-    echo "  rules: $(grep -c ': [0-9]' "$log.rules.out") 件が test/rules.expected と一致"
+    echo "  rules: $(grep -c ': [0-9]' "$log.rules.out") lines match test/rules.expected"
   else
     echo "  rules: FAILED ($log.rules.diff)"
     grep '^[-+][^-+]' "$log.rules.diff" | head -10 | sed 's/^/    /'
@@ -103,7 +103,7 @@ for backend in "${backends[@]}"; do
   result[$backend]=$status
 done
 
-echo "=== 結果（ログ: $LOG_DIR）"
+echo "=== Results (logs: $LOG_DIR)"
 rc=0
 for backend in "${backends[@]}"; do
   echo "  $backend: ${result[$backend]}"

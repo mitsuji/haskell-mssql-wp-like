@@ -1,84 +1,84 @@
 login admin: 200
-# ユーザーの作成
-表示名が空白だけ: 400 bad_request login_name, email, display_name, password_hash are required.
-メールアドレスの形式: 400 bad_request email is invalid.
-作成（前後の空白を取る。role の既定は author）: 201 {"login_name":"Ra","email":"Ra@example.com","display_name":"著者 A","role":"author","is_active":true}
-ログイン名の重複: 409 conflict login_name already exists.
-メールアドレスの重複（大文字小文字を区別しない）: 409 conflict email already exists.
-admin の作成: 201 {"login_name":"Rb","email":"Rb@example.com","display_name":"B","role":"admin","is_active":true}
-# ユーザーの更新
-存在しないユーザー: 404 not_found user not found.
-ほかのユーザーのメールアドレス: 409 conflict email already exists.
-メールアドレスの形式: 400 bad_request email is invalid.
-更新（前後の空白を取る）: 200 {"login_name":"Ra","email":"Ra2@example.com","display_name":"A2","role":"editor","is_active":true}
-admin がほかにいれば降格できる: 200 {"login_name":"Rb","email":"Rb@example.com","display_name":"B","role":"author","is_active":true}
-最後の admin は降格できない: 409 conflict cannot demote or deactivate the last active admin.
-最後の admin は無効にできない: 409 conflict cannot demote or deactivate the last active admin.
-最後の admin は削除できない: 409 conflict cannot delete the last active admin.
-# 無効化とパスワードの再設定はセッションを消す
-A のログイン: 200 "Ra"
-A を無効にする: 200 false
-無効にした A のセッション: 401 unauthorized login required.
-A を有効に戻す: 200 true
-A のログイン: 200 "Ra"
-A のパスワードの再設定: 204
-再設定前の A のセッション: 401 unauthorized login required.
-新しいパスワードでログイン: 200 "Ra"
-存在しないユーザーのパスワード: 404 not_found user not found.
-# カテゴリ
-名前が空白だけ: 400 bad_request name is required.
-スラッグの形式（先頭のハイフン）: 400 bad_request slug is invalid.
-スラッグの形式（連続するハイフン）: 400 bad_request slug is invalid.
-作成（名前の前後の空白を取る。空白だけの説明は null）: 201 {"name":"Cat R","slug":"Rc","description":null}
-名前の重複（大文字小文字を区別しない）: 409 conflict category name already exists.
-スラッグの重複: 409 conflict category slug already exists.
-作成: 201 {"name":"Rd","slug":"Rd","description":"説明"}
-存在しないカテゴリの更新: 404 not_found category not found.
-更新で名前の重複: 409 conflict category name already exists.
-更新でスラッグの重複: 409 conflict category slug already exists.
-更新: 200 {"name":"Rd2","slug":"Rd2","description":null}
-未分類のスラッグは変えられない: 409 conflict the slug of the default category cannot be changed.
-未分類の名前・説明は変えられる: 200 {"name":"未分類","slug":"uncategorized"}
-未分類は削除できない: 409 conflict the default category cannot be deleted.
-存在しないカテゴリの削除: 404 not_found category not found.
-# 記事の作成
-タイトルが空白だけ: 400 bad_request title is required.
-スラッグの形式（大文字）: 400 bad_request slug is invalid.
-存在しないカテゴリ: 404 not_found category not found.
-作成（カテゴリ未指定は未分類。下書き）: 201 {"title":"記事 P","slug":"Rp","excerpt":null,"content":"","status":"draft","published":false,"author":"A2","categories":["uncategorized"]}
-スラッグの重複: 409 conflict slug already exists.
-公開で公開日時を省略すると現在時刻。カテゴリの重複は 1 つ: 201 {"title":"Q","slug":"Rq","excerpt":"抜粋","content":" 本文 ","status":"published","published":true,"author":"A2","categories":["Rc","Rd2"]}
-下書きの公開日時はそのまま。空のカテゴリは未分類: 201 {"title":"R","slug":"Rr","excerpt":null,"content":"","status":"draft","published":true,"author":"A2","categories":["uncategorized"],"published_at":"2030-01-01T00:00:00Z"}
-# 記事の更新
-admin の記事: 201 "管理者"
-存在しない記事: 404 not_found post not found.
-editor はほかの人の記事を編集できる: 200 {"title":"T","author":"管理者"}
-A を author にする: 200 "author"
-author はほかの人の記事を編集できない: 403 forbidden permission denied.
-更新でスラッグの重複: 409 conflict slug already exists.
-公開日時を省略すると既存の値（カテゴリ未指定は変更しない）: 200 {"title":"Q2","slug":"Rq","excerpt":null,"content":"","status":"published","published":true,"author":"A2","categories":["Rc","Rd2"],"same_published_at":true}
-非公開で公開日時を省略すると null。空のカテゴリは未分類: 200 {"title":"Q3","slug":"Rq","excerpt":null,"content":"","status":"private","published":false,"author":"A2","categories":["uncategorized"]}
-公開日時がなければ現在時刻: 200 {"title":"Q4","slug":"Rq","excerpt":null,"content":"","status":"published","published":true,"author":"A2","categories":["Rd2"]}
-存在しないカテゴリ: 404 not_found category not found.
-公開側のカテゴリの絞り込み: 200 {"total":1,"slugs":["Rq"]}
-カテゴリの記事数: 200 [{"slug":"Rc","post_count":0,"published_post_count":0},{"slug":"Rd2","post_count":1,"published_post_count":1}]
-# 記事の削除
-存在しない記事: 404 not_found post not found.
-author はほかの人の記事を削除できない: 403 forbidden permission denied.
-自分の記事を削除する: 204
-記事の付いたカテゴリを削除する: 204
-削除したカテゴリは記事から外れる: 200 []
-# ユーザーの削除
-記事があれば引き継ぎ先が必要: 409 conflict user has posts. specify reassign_to_user_id.
-引き継ぎ先が自分: 400 bad_request reassign_to_user_id must be a different user.
-存在しない引き継ぎ先: 404 not_found reassign_to_user not found.
-引き継いで削除: 204
-削除したユーザーのセッション: 401 unauthorized login required.
-記事は引き継ぎ先のもの: 200 "B"
-記事を持つ B を引き継いで削除: 204
-存在しないユーザーの削除: 404 not_found user not found.
-# 後片付け
-記事 P の削除: 204
-記事 Q の削除: 204
-記事 X の削除: 204
-カテゴリ C の削除: 204
+# Create users
+blank display name: 400 bad_request login_name, email, display_name, password_hash are required.
+invalid email on create: 400 bad_request email is invalid.
+create (trims whitespace, role defaults to author): 201 {"login_name":"Ra","email":"Ra@example.com","display_name":"著者 A","role":"author","is_active":true}
+duplicate login name: 409 conflict login_name already exists.
+duplicate email (case-insensitive): 409 conflict email already exists.
+create admin: 201 {"login_name":"Rb","email":"Rb@example.com","display_name":"B","role":"admin","is_active":true}
+# Update users
+update nonexistent user: 404 not_found user not found.
+another user's email: 409 conflict email already exists.
+invalid email on update: 400 bad_request email is invalid.
+update (trims whitespace): 200 {"login_name":"Ra","email":"Ra2@example.com","display_name":"A2","role":"editor","is_active":true}
+admin can be demoted if another admin exists: 200 {"login_name":"Rb","email":"Rb@example.com","display_name":"B","role":"author","is_active":true}
+last admin cannot be demoted: 409 conflict cannot demote or deactivate the last active admin.
+last admin cannot be deactivated: 409 conflict cannot demote or deactivate the last active admin.
+last admin cannot be deleted: 409 conflict cannot delete the last active admin.
+# Deactivation and password reset clear sessions
+A logs in: 200 "Ra"
+deactivate A: 200 false
+session of deactivated A: 401 unauthorized login required.
+reactivate A: 200 true
+A logs in again: 200 "Ra"
+reset A's password: 204
+A's session from before the reset: 401 unauthorized login required.
+log in with the new password: 200 "Ra"
+password of nonexistent user: 404 not_found user not found.
+# Categories
+blank category name: 400 bad_request name is required.
+invalid slug (leading hyphen): 400 bad_request slug is invalid.
+invalid slug (consecutive hyphens): 400 bad_request slug is invalid.
+create category (trims name, blank description is null): 201 {"name":"Cat R","slug":"Rc","description":null}
+duplicate category name (case-insensitive): 409 conflict category name already exists.
+duplicate category slug: 409 conflict category slug already exists.
+create category: 201 {"name":"Rd","slug":"Rd","description":"説明"}
+update nonexistent category: 404 not_found category not found.
+duplicate name on category update: 409 conflict category name already exists.
+duplicate slug on category update: 409 conflict category slug already exists.
+update category: 200 {"name":"Rd2","slug":"Rd2","description":null}
+uncategorized slug cannot change: 409 conflict the slug of the default category cannot be changed.
+uncategorized name and description can change: 200 {"name":"Uncategorized","slug":"uncategorized"}
+uncategorized cannot be deleted: 409 conflict the default category cannot be deleted.
+delete nonexistent category: 404 not_found category not found.
+# Create posts
+blank title: 400 bad_request title is required.
+invalid slug (uppercase): 400 bad_request slug is invalid.
+nonexistent category on create: 404 not_found category not found.
+create post (no category means uncategorized, draft): 201 {"title":"記事 P","slug":"Rp","excerpt":null,"content":"","status":"draft","published":false,"author":"A2","categories":["uncategorized"]}
+duplicate post slug: 409 conflict slug already exists.
+published without publish time uses now, duplicate categories collapse: 201 {"title":"Q","slug":"Rq","excerpt":"抜粋","content":" 本文 ","status":"published","published":true,"author":"A2","categories":["Rc","Rd2"]}
+draft keeps publish time, empty categories mean uncategorized: 201 {"title":"R","slug":"Rr","excerpt":null,"content":"","status":"draft","published":true,"author":"A2","categories":["uncategorized"],"published_at":"2030-01-01T00:00:00Z"}
+# Update posts
+admin's post: 201 "Administrator"
+update nonexistent post: 404 not_found post not found.
+editor can edit others' posts: 200 {"title":"T","author":"Administrator"}
+make A an author: 200 "author"
+author cannot edit others' posts: 403 forbidden permission denied.
+duplicate slug on post update: 409 conflict slug already exists.
+omitted publish time keeps existing value (omitted categories unchanged): 200 {"title":"Q2","slug":"Rq","excerpt":null,"content":"","status":"published","published":true,"author":"A2","categories":["Rc","Rd2"],"same_published_at":true}
+private without publish time is null, empty categories mean uncategorized: 200 {"title":"Q3","slug":"Rq","excerpt":null,"content":"","status":"private","published":false,"author":"A2","categories":["uncategorized"]}
+published with no publish time uses now: 200 {"title":"Q4","slug":"Rq","excerpt":null,"content":"","status":"published","published":true,"author":"A2","categories":["Rd2"]}
+nonexistent category on update: 404 not_found category not found.
+public category filter: 200 {"total":1,"slugs":["Rq"]}
+category post counts: 200 [{"slug":"Rc","post_count":0,"published_post_count":0},{"slug":"Rd2","post_count":1,"published_post_count":1}]
+# Delete posts
+delete nonexistent post: 404 not_found post not found.
+author cannot delete others' posts: 403 forbidden permission denied.
+delete own post: 204
+delete category that has posts: 204
+deleted category is removed from posts: 200 []
+# Delete users
+posts require a reassignee: 409 conflict user has posts. specify reassign_to_user_id.
+reassignee is the user itself: 400 bad_request reassign_to_user_id must be a different user.
+nonexistent reassignee: 404 not_found reassign_to_user not found.
+delete with reassignment: 204
+session of deleted user: 401 unauthorized login required.
+posts belong to the reassignee: 200 "B"
+delete B (has posts) with reassignment: 204
+delete nonexistent user: 404 not_found user not found.
+# Cleanup
+delete post P: 204
+delete post Q: 204
+delete post X: 204
+delete category C: 204

@@ -1,4 +1,4 @@
-// 公開側の画面: レイアウト、記事一覧、記事、404
+// Public screens: layout, post list, post, 404
 import { computed, reactive, ref, watch } from 'vue';
 import { useRoute } from 'vue-router';
 import { api, errorMessage } from '../api.js';
@@ -6,7 +6,7 @@ import { authState } from '../auth.js';
 import { formatDate, parsePage, plainExcerpt } from '../format.js';
 import { sanitizeHtml } from '../sanitize.js';
 
-// 公開側のカテゴリ一覧（サイドバーと記事一覧の見出しで共有）
+// Public category list (shared by the sidebar and the post list heading)
 const publicCategories = ref([]);
 let categoriesLoaded = null;
 
@@ -36,7 +36,7 @@ export const PublicLayout = {
 export const HomePage = {
   name: 'HomePage',
   template: '#tpl-home',
-  props: { slug: { type: String, default: null } }, // カテゴリのスラッグ
+  props: { slug: { type: String, default: null } }, // category slug
   setup(props) {
     const route = useRoute();
     const state = reactive({ loading: true, error: '', items: [], total: 0, page: 1, perPage: 10 });
@@ -87,7 +87,7 @@ export const PostPage = {
       } catch (err) {
         if (err.status === 404) {
           state.notFound = true;
-          document.title = '記事が見つかりません | wp-like';
+          document.title = 'Post not found | wp-like';
         } else {
           state.error = errorMessage(err);
         }

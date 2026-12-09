@@ -5,14 +5,14 @@
 {-# LANGUAGE TemplateHaskell #-}
 {-# LANGUAGE NoDuplicateRecordFields #-}
 
--- | 書き込みのプレースホルダーに渡す値のレコード
+-- | Records of values passed to write placeholders
 --
--- 'makeRelationalRecord' でフィールドごとの射影（nuLoginName' など）を作り、
--- 文の中で @ph ! nuLoginName'@ のように使う。
+-- 'makeRelationalRecord' generates per-field projections (nuLoginName', etc.),
+-- which are used in statements as @ph ! nuLoginName'@.
 --
--- 注意: HRR のプレースホルダーは、SQL に現れる順に、レコードの列の順で値を渡す。
--- フィールドの並びを SQL での使う順（INSERT は列の順、UPDATE は SET の順のあとに WHERE）に
--- そろえ、各フィールドを 1 回ずつ使う。
+-- Note: HRR placeholders receive values in the record's field order, in the order they appear in the SQL.
+-- Order the fields as they are used in the SQL (INSERT: column order; UPDATE: SET order followed by WHERE)
+-- and use each field exactly once.
 module WpLike.Backend.HRR.Params where
 
 import Data.Int (Int32)
@@ -21,7 +21,7 @@ import Data.Time (LocalTime)
 import Database.HDBC.Query.TH (makeRelationalRecord)
 import GHC.Generics (Generic)
 
--- | ユーザーの作成（INSERT の列の順）
+-- | Create a user (INSERT column order)
 data NewUserRow = NewUserRow
   { nuLoginName :: Text
   , nuEmail :: Text
@@ -33,7 +33,7 @@ data NewUserRow = NewUserRow
   }
   deriving (Show, Generic)
 
--- | ユーザーの更新（SET の順、最後に WHERE の user_id）
+-- | Update a user (SET order, then user_id for WHERE)
 data UserChange = UserChange
   { ucEmail :: Text
   , ucDisplayName :: Text
@@ -44,7 +44,7 @@ data UserChange = UserChange
   }
   deriving (Show, Generic)
 
--- | パスワードの更新
+-- | Update a password
 data PasswordChange = PasswordChange
   { pwPasswordHash :: Text
   , pwUpdatedAt :: LocalTime
@@ -52,7 +52,7 @@ data PasswordChange = PasswordChange
   }
   deriving (Show, Generic)
 
--- | 記事の著者の付け替え（SET author_id, updated_at WHERE author_id）
+-- | Reassign a post's author (SET author_id, updated_at WHERE author_id)
 data Reassign = Reassign
   { raNewAuthorId :: Int32
   , raUpdatedAt :: LocalTime
@@ -60,7 +60,7 @@ data Reassign = Reassign
   }
   deriving (Show, Generic)
 
--- | カテゴリの作成
+-- | Create a category
 data NewCategoryRow = NewCategoryRow
   { ncName :: Text
   , ncSlug :: Text
@@ -70,7 +70,7 @@ data NewCategoryRow = NewCategoryRow
   }
   deriving (Show, Generic)
 
--- | カテゴリの更新
+-- | Update a category
 data CategoryChange = CategoryChange
   { ccName :: Text
   , ccSlug :: Text
@@ -80,7 +80,7 @@ data CategoryChange = CategoryChange
   }
   deriving (Show, Generic)
 
--- | 記事の作成
+-- | Create a post
 data NewPostRow = NewPostRow
   { npAuthorId :: Int32
   , npTitle :: Text
@@ -94,7 +94,7 @@ data NewPostRow = NewPostRow
   }
   deriving (Show, Generic)
 
--- | 記事の更新
+-- | Update a post
 data PostChange = PostChange
   { pcTitle :: Text
   , pcSlug :: Text

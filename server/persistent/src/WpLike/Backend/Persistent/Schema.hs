@@ -11,17 +11,17 @@
 {-# LANGUAGE UndecidableInstances #-}
 {-# OPTIONS_GHC -Wno-orphans #-}
 
--- | persistent のエンティティ（既存のテーブル app.* に合わせて書く）
+-- | persistent entities (written to match the existing tables app.*)
 --
--- * テーブルは ../../sql で作るので、マイグレーション（mkMigrate）は作らない。
---   Web 用ログインの既定のスキーマが app なので、テーブル名にスキーマは付けない。
--- * 主キーは IDENTITY の int（Id Int sql=..._id。キーは DbUserKey :: Int -> DbUserId など）。
---   default= は DB が値を決める列であることを示す（insert に必要。値はマイグレーション用で、使わない）。
--- * users の password_hash は Web 用ログインから読めない（列の DENY）ので、読み取り用の DbUser には
---   書かない（persistent の SELECT は列を並べて書くので、ほかの列は読める）。作成とパスワードの更新は、
---   同じテーブルに password_hash を含めた書き込み用の DbUserAccount で行う（読み取りには使わない）。
--- * 一意の列（UniqueXxx）は getBy での重複の確認に使う。比較は DB の照合順序で行われる。
--- * role / status は文字列の列を 'Role' / 'PostStatus' として読み書きする（下の PersistField）。
+-- * The tables are created by ../../sql, so no migration (mkMigrate) is generated.
+--   The web login's default schema is app, so table names are not schema-qualified.
+-- * Primary keys are IDENTITY ints (Id Int sql=..._id; keys are DbUserKey :: Int -> DbUserId, etc.).
+--   default= marks columns whose values are decided by the DB (required for insert; the value is for migrations and unused).
+-- * users.password_hash cannot be read by the web login (column DENY), so it is not listed in the read-side DbUser
+--   (persistent's SELECT lists columns explicitly, so the other columns can be read). Creating users and updating passwords
+--   use the write-side DbUserAccount on the same table including password_hash (not used for reads).
+-- * Unique columns (UniqueXxx) are used for duplicate checks with getBy. Comparison uses the DB collation.
+-- * role / status string columns are read and written as 'Role' / 'PostStatus' (PersistField below).
 module WpLike.Backend.Persistent.Schema where
 
 import Data.Text (Text)
@@ -69,7 +69,7 @@ DbUser sql=users
   UniqueUserEmail email
   deriving Show
 
--- 書き込み専用（SELECT すると password_hash の DENY で失敗する）
+-- Write-only (SELECTing it fails due to the DENY on password_hash)
 DbUserAccount sql=users
   Id Int sql=user_id default=IDENTITY
   loginName Text

@@ -1,16 +1,16 @@
 #!/usr/bin/env bash
 #
-# バックエンドを選んでサーバーを起動する
+# Start the server with the chosen backend.
 #
-#   使い方: ./run.sh <バックエンド> [cabal run の追加の引数...]
-#     バックエンド: mssql-simple | hdbc | hrr | persistent
+#   Usage: ./run.sh <backend> [extra arguments for cabal run...]
+#     backend: mssql-simple | hdbc | hrr | persistent
 #
-#   設定は環境変数（README.md の「設定」）。開発用の既定値:
-#     WP_LIKE_DB_PASSWORD は必須（接続ユーザーのパスワード）。
-#     WP_LIKE_DB_USER は未指定なら、ストアドで書き込むバックエンド（mssql-simple, hdbc）は
-#     wp_like_web、テーブルへ直接書き込むバックエンド（hrr, persistent）は wp_like_writer
-#     （../sql/setup.sh の APP_LOGIN / WRITER_LOGIN の既定値）。
-#     WP_LIKE_DB_TRUST_SERVER_CERTIFICATE / WP_LIKE_COOKIE_SECURE は未指定なら開発用（true / false）。
+#   Configuration is via environment variables (see "Configuration" in README.md). Development defaults:
+#     WP_LIKE_DB_PASSWORD is required (password of the connecting user).
+#     WP_LIKE_DB_USER defaults to wp_like_web for the backends that write through stored procedures
+#     (mssql-simple, hdbc) and to wp_like_writer for the backends that write to tables directly
+#     (hrr, persistent) (the APP_LOGIN / WRITER_LOGIN defaults in ../sql/setup.sh).
+#     WP_LIKE_DB_TRUST_SERVER_CERTIFICATE / WP_LIKE_COOKIE_SECURE default to development values (true / false).
 #
 set -euo pipefail
 
@@ -24,7 +24,7 @@ if [[ ! " ${BACKENDS[*]} " == *" $backend "* ]]; then
 fi
 shift
 
-: "${WP_LIKE_DB_PASSWORD:?WP_LIKE_DB_PASSWORD を設定してください}"
+: "${WP_LIKE_DB_PASSWORD:?set WP_LIKE_DB_PASSWORD}"
 case "$backend" in
   hrr | persistent) export WP_LIKE_DB_USER="${WP_LIKE_DB_USER:-wp_like_writer}" ;;
   *) export WP_LIKE_DB_USER="${WP_LIKE_DB_USER:-wp_like_web}" ;;

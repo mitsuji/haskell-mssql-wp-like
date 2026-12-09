@@ -1,11 +1,11 @@
-// 記事の本文（HTML）を表示する前の無害化
+// Sanitizing post content (HTML) before display
 //
-// 本文は投稿者（author）も書けるので、そのまま v-html に渡すと
-// スクリプトを埋め込まれる（XSS）。許可したタグ・属性だけを残す。
+// Authors can write content too, so passing it to v-html as-is would allow
+// script injection (XSS). Only allowed tags and attributes are kept.
 //
-// * script / style / iframe などは中身ごと削除
-// * 許可していないタグは外して中身だけ残す
-// * on* 属性・style 属性は削除。href / src は http(s)・mailto・相対 URL だけ
+// * script / style / iframe etc. are removed along with their contents
+// * disallowed tags are unwrapped, keeping their contents
+// * on* and style attributes are removed; href / src allow only http(s), mailto and relative URLs
 
 const ALLOWED_TAGS = new Set([
   'a', 'abbr', 'b', 'blockquote', 'br', 'caption', 'cite', 'code', 'del', 'div', 'em', 'figcaption',
@@ -31,7 +31,7 @@ const ALLOWED_ATTRS = {
 
 const URL_ATTRS = new Set(['href', 'src', 'cite']);
 
-/** http(s)・mailto・相対 URL（スキームなし）だけ許可する */
+/** Allow only http(s), mailto and relative URLs (no scheme) */
 export function isSafeUrl(value) {
   const v = value.replace(/[\u0000- \u007f-\u009f]/g, '');
   const scheme = /^([a-z][a-z0-9+.-]*):/i.exec(v);
@@ -62,14 +62,14 @@ function cleanNode(node) {
         child.setAttribute('rel', 'noopener noreferrer nofollow');
       }
     } else if (child.nodeType !== Node.TEXT_NODE) {
-      child.remove(); // コメントなど
+      child.remove(); // comments etc.
     }
   }
 }
 
-/** 無害化した HTML 文字列を返す */
+/** Return the sanitized HTML string */
 export function sanitizeHtml(html) {
-  // <template> の中身は不活性（スクリプトは実行されず、画像も読み込まれない）
+  // <template> content is inert (scripts do not run and images are not loaded)
   const tpl = document.createElement('template');
   tpl.innerHTML = html ?? '';
   cleanNode(tpl.content);

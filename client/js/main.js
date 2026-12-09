@@ -1,7 +1,7 @@
-// エントリーポイント: ルーティングとアプリの起動
+// Entry point: routing and app startup
 //
-// 各コンポーネントのテンプレートは index.html の <template id="tpl-..."> に書き、
-// template: '#tpl-...' で参照する（ビルドなし。Vue の実行時コンパイラを使う）。
+// Each component's template lives in a <template id="tpl-..."> in index.html and is
+// referenced with template: '#tpl-...' (no build step; uses Vue's runtime compiler).
 import { createApp } from 'vue';
 import { createRouter, createWebHistory } from 'vue-router';
 import { onApiError } from './api.js';
@@ -26,18 +26,18 @@ const routes = [
       { path: 'posts/:slug', name: 'post', component: PostPage, props: true },
     ],
   },
-  { path: '/login', name: 'login', component: LoginPage, meta: { title: 'ログイン' } },
+  { path: '/login', name: 'login', component: LoginPage, meta: { title: 'Log in' } },
   {
     path: '/admin',
     component: AdminLayout,
     meta: { requiresAuth: true },
     children: [
       { path: '', redirect: { name: 'admin-posts' } },
-      { path: 'posts', name: 'admin-posts', component: AdminPostsPage, meta: { title: '記事' } },
+      { path: 'posts', name: 'admin-posts', component: AdminPostsPage, meta: { title: 'Posts' } },
       { path: 'posts/new', name: 'admin-post-new', component: AdminPostEditPage },
       { path: 'posts/:id(\\d+)', name: 'admin-post-edit', component: AdminPostEditPage, props: true },
-      { path: 'categories', name: 'admin-categories', component: AdminCategoriesPage, meta: { title: 'カテゴリ' } },
-      { path: 'users', name: 'admin-users', component: AdminUsersPage, meta: { title: 'ユーザー', roles: ['admin'] } },
+      { path: 'categories', name: 'admin-categories', component: AdminCategoriesPage, meta: { title: 'Categories' } },
+      { path: 'users', name: 'admin-users', component: AdminUsersPage, meta: { title: 'Users', roles: ['admin'] } },
       { path: 'users/new', name: 'admin-user-new', component: AdminUserEditPage, meta: { roles: ['admin'] } },
       {
         path: 'users/:id(\\d+)',
@@ -46,13 +46,13 @@ const routes = [
         props: true,
         meta: { roles: ['admin'] },
       },
-      { path: 'profile', name: 'profile', component: ProfilePage, meta: { title: 'プロフィール' } },
+      { path: 'profile', name: 'profile', component: ProfilePage, meta: { title: 'Profile' } },
     ],
   },
   {
     path: '/:pathMatch(.*)*',
     component: PublicLayout,
-    children: [{ path: '', name: 'not-found', component: NotFoundPage, meta: { title: 'ページが見つかりません' } }],
+    children: [{ path: '', name: 'not-found', component: NotFoundPage, meta: { title: 'Page not found' } }],
   },
 ];
 
@@ -75,7 +75,7 @@ router.beforeEach(async (to) => {
   }
   const roles = to.matched.flatMap((r) => r.meta.roles ?? []);
   if (roles.length > 0 && !roles.includes(user.role)) {
-    notify('この画面を開く権限がありません。', 'error');
+    notify('You do not have permission to open this screen.', 'error');
     return { name: 'admin-posts' };
   }
   return true;
@@ -85,12 +85,12 @@ router.afterEach((to) => {
   if (to.meta.title) document.title = `${to.meta.title} | wp-like`;
 });
 
-// 管理画面でセッションが切れたら（401）、ログイン画面に戻す
+// When the session expires on an admin screen (401), return to the login screen
 onApiError((err) => {
   const current = router.currentRoute.value;
   if (err.status === 401 && current.matched.some((r) => r.meta.requiresAuth)) {
     forgetUser();
-    notify('ログインの有効期限が切れました。もう一度ログインしてください。', 'error');
+    notify('Your session has expired. Please log in again.', 'error');
     router.push({ name: 'login', query: { redirect: current.fullPath } });
   }
 });

@@ -1,20 +1,20 @@
 /*
  * 01_test_util.sql
- *   テストの共通部品（スキーマ test_util）
+ *   Shared test helpers (schema test_util)
  *
- *   - ストアドの結果セットを受け取るテーブル型
+ *   - Table types that receive stored procedure result sets
  *       DECLARE @actual test_util.user_row;
  *       INSERT INTO @actual EXEC app.user_get @user_id = 1;
- *     型の列は ../05_create_procedures.sql の結果セットと同じ並び。
- *     ＝ Haskell 側 (mssql-simple の FromRow) と結ぶ「行の形」の契約でもあり、
- *        列がずれるとテストが INSERT ... EXEC のところで失敗する。
- *     一覧用の型の seq は受け取った順番（IDENTITY。INSERT ... EXEC では自動採番）。
- *   - FakeTable とテストデータ投入のヘルパー
+ *     Type columns are in the same order as the result sets in ../05_create_procedures.sql.
+ *     = They are also the "row shape" contract with the Haskell side (mssql-simple FromRow);
+ *       if the columns drift, tests fail at INSERT ... EXEC.
+ *     seq in the list types is the order rows were received (IDENTITY, auto-numbered by INSERT ... EXEC).
+ *   - Helpers for FakeTable and inserting test data
  *
- *   テストは別スキーマにあるので、テーブル・関数・ストアドは app. を付けて書く
- *   （モジュール内の非修飾のテーブル参照は、そのモジュールのスキーマと dbo しか探さない）。
+ *   Tests live in other schemas, so tables, functions, and stored procedures are written with app.
+ *   (unqualified table references in a module only search that module's schema and dbo).
  *
- *   sqlcmd 変数: DB_NAME
+ *   sqlcmd variables: DB_NAME
  */
 :on error exit
 SET NOCOUNT ON;
@@ -26,7 +26,7 @@ GO
 EXECUTE AS USER = N'app_owner';
 GO
 
--- テストクラスがこのスキーマの型を参照しているので、先にテストクラスを消してから作り直す
+-- Test classes reference types in this schema, so drop the test classes first and then recreate
 DECLARE @class sysname;
 DECLARE classes CURSOR LOCAL FAST_FORWARD FOR SELECT Name FROM tSQLt.TestClasses;
 OPEN classes;
@@ -46,15 +46,15 @@ GO
 CREATE SCHEMA test_util;
 GO
 
--- テスト対象を app_reader で呼ぶときに、結果の受け取りに型を使えるようにする
+-- Allow the types to be used to receive results when calling the code under test as app_reader
 GRANT REFERENCES, EXECUTE ON SCHEMA::test_util TO app_reader;
 GO
 
 /* ===========================================================================
- * 結果セットの型
+ * Result set types
  * ======================================================================== */
 
--- fn_user_rows の列
+-- fn_user_rows columns
 CREATE TYPE test_util.user_row AS TABLE (
     user_id      int,
     login_name   nvarchar(60),
@@ -116,7 +116,7 @@ CREATE TYPE test_util.expires_row AS TABLE (
 );
 GO
 
--- fn_post_rows の列
+-- fn_post_rows columns
 CREATE TYPE test_util.post_row AS TABLE (
     post_id             int,
     author_id           int,
@@ -178,13 +178,13 @@ CREATE TYPE test_util.category_list_row AS TABLE (
 GO
 
 /* ===========================================================================
- * ヘルパー
+ * Helpers
  * ======================================================================== */
 
 ------------------------------------------------------------------------------
--- fake_tables : app のテーブルをすべて空の偽テーブルに差し替える
---   IDENTITY と DEFAULT は残す（ストアドが SCOPE_IDENTITY と既定値に頼っているため）。
---   制約（UNIQUE / CHECK / FK）は外れるので、必要なテストで tSQLt.ApplyConstraint する。
+-- fake_tables : replaces all app tables with empty fake tables
+--   IDENTITY and DEFAULT are kept (the stored procedures rely on SCOPE_IDENTITY and default values).
+--   Constraints (UNIQUE / CHECK / FK) are removed, so tests that need them call tSQLt.ApplyConstraint.
 ------------------------------------------------------------------------------
 CREATE PROCEDURE test_util.fake_tables
 AS
@@ -198,8 +198,8 @@ END;
 GO
 
 ------------------------------------------------------------------------------
--- add_user : ユーザーを 1 件入れて user_id を返す
---   email / display_name は login_name から作る
+-- add_user : inserts one user and returns user_id
+--   email / display_name are derived from login_name
 ------------------------------------------------------------------------------
 CREATE PROCEDURE test_util.add_user
     @login_name nvarchar(60),
@@ -216,7 +216,7 @@ END;
 GO
 
 ------------------------------------------------------------------------------
--- add_category : カテゴリを 1 件入れて category_id を返す
+-- add_category : inserts one category and returns category_id
 ------------------------------------------------------------------------------
 CREATE PROCEDURE test_util.add_category
     @name        nvarchar(100),
@@ -230,8 +230,8 @@ END;
 GO
 
 ------------------------------------------------------------------------------
--- add_post : 記事を 1 件入れて post_id を返す
---   @published_days : 公開日時を「今から何日後か」で指定（負なら過去、NULL なら未設定）
+-- add_post : inserts one post and returns post_id
+--   @published_days : publish date/time as "days from now" (negative = past, NULL = not set)
 ------------------------------------------------------------------------------
 CREATE PROCEDURE test_util.add_post
     @author_id      int,
@@ -252,7 +252,7 @@ END;
 GO
 
 ------------------------------------------------------------------------------
--- link : 記事にカテゴリを付ける
+-- link : attaches a category to a post
 ------------------------------------------------------------------------------
 CREATE PROCEDURE test_util.link
     @post_id     int,

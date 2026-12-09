@@ -1,23 +1,23 @@
 #!/usr/bin/env bash
 #
-# 業務ルールのテスト: 書き込み API の結果（ステータス、エラー、主な値）を 1 行ずつ出力する
+# Business-rule test: prints the result of each write API call (status, error, key values) one per line
 #
-#   使い方: BASE_URL=http://localhost:3000 test/rules.sh > out.txt
+#   Usage: BASE_URL=http://localhost:3000 test/rules.sh > out.txt
 #           diff test/rules.expected out.txt
 #
-#   ストアドで書き込むバックエンド（mssql-simple）の出力を test/rules.expected にしてあり、
-#   テーブルへ直接書き込むバックエンド（hrr, persistent）が同じ結果になることを確かめる。
-#   出力には id や日時を含めない（データの有無や、値が同じかどうかだけを出す）。
+#   test/rules.expected holds the output of the stored-procedure backend (mssql-simple); this checks
+#   that the backends writing to tables directly (hrr, persistent) produce the same result.
+#   The output contains no ids or timestamps (only whether data exists, or whether values are equal).
 #
-#   前提: 初期データの admin / admin があり、admin がただ一人の有効な admin であること。
-#   DB にデータを追加・変更するので、テスト用の DB で実行すること。必要なもの: curl, jq
+#   Assumes the seed user admin / admin exists and is the only active admin.
+#   It adds and modifies data, so run it against a test DB. Requires: curl, jq
 #
 set -uo pipefail
 
 BASE_URL="${BASE_URL:-http://localhost:3000}"
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
-# 名前の重複を避ける接頭辞（出力では R に置き換える）
+# Prefix to avoid name collisions (replaced with R in the output)
 P="r$(date +%s%N | tail -c 7)"
 
 req() {  # req <jar> <method> <path> [json-body]
@@ -27,7 +27,7 @@ req() {  # req <jar> <method> <path> [json-body]
   STATUS="$(curl "${args[@]}" "$BASE_URL$path")"
 }
 
-# out <ラベル> [成功のとき出す jq 式]
+# out <label> [jq expression to print on success]
 out() {
   local line
   if [ "$STATUS" -ge 400 ] 2> /dev/null; then
@@ -48,178 +48,178 @@ out "login admin"
 
 USER_FIELDS='{login_name, email, display_name, role, is_active}'
 
-echo "# ユーザーの作成"
+echo "# Create users"
 req admin POST /api/admin/users "{\"login_name\":\"${P}a\",\"email\":\"${P}a@example.com\",\"display_name\":\"  \",\"password\":\"password-1\"}"
-out "表示名が空白だけ"
+out "blank display name"
 req admin POST /api/admin/users "{\"login_name\":\"${P}a\",\"email\":\"${P}a.example.com\",\"display_name\":\"A\",\"password\":\"password-1\"}"
-out "メールアドレスの形式"
+out "invalid email on create"
 req admin POST /api/admin/users "{\"login_name\":\"  ${P}a \",\"email\":\" ${P}a@example.com\",\"display_name\":\" 著者 A \",\"password\":\"password-1\"}"
-out "作成（前後の空白を取る。role の既定は author）" "$USER_FIELDS"
+out "create (trims whitespace, role defaults to author)" "$USER_FIELDS"
 USER_A=$(json .user_id)
 req admin POST /api/admin/users "{\"login_name\":\"${P}a\",\"email\":\"${P}x@example.com\",\"display_name\":\"X\",\"password\":\"password-1\"}"
-out "ログイン名の重複"
+out "duplicate login name"
 req admin POST /api/admin/users "{\"login_name\":\"${P}x\",\"email\":\"${P^^}A@EXAMPLE.COM\",\"display_name\":\"X\",\"password\":\"password-1\"}"
-out "メールアドレスの重複（大文字小文字を区別しない）"
+out "duplicate email (case-insensitive)"
 req admin POST /api/admin/users "{\"login_name\":\"${P}b\",\"email\":\"${P}b@example.com\",\"display_name\":\"B\",\"password\":\"password-1\",\"role\":\"admin\"}"
-out "admin の作成" "$USER_FIELDS"
+out "create admin" "$USER_FIELDS"
 USER_B=$(json .user_id)
 
-echo "# ユーザーの更新"
+echo "# Update users"
 req admin PUT /api/admin/users/999999 '{"email":"z@example.com","display_name":"Z","role":"author","is_active":true}'
-out "存在しないユーザー"
+out "update nonexistent user"
 req admin PUT "/api/admin/users/$USER_A" '{"email":"admin@example.com","display_name":"A","role":"author","is_active":true}'
-out "ほかのユーザーのメールアドレス"
+out "another user's email"
 req admin PUT "/api/admin/users/$USER_A" '{"email":"bad","display_name":"A","role":"author","is_active":true}'
-out "メールアドレスの形式"
+out "invalid email on update"
 req admin PUT "/api/admin/users/$USER_A" "{\"email\":\" ${P}a2@example.com \",\"display_name\":\" A2 \",\"role\":\"editor\",\"is_active\":true}"
-out "更新（前後の空白を取る）" "$USER_FIELDS"
+out "update (trims whitespace)" "$USER_FIELDS"
 req admin PUT "/api/admin/users/$USER_B" "{\"email\":\"${P}b@example.com\",\"display_name\":\"B\",\"role\":\"author\",\"is_active\":true}"
-out "admin がほかにいれば降格できる" "$USER_FIELDS"
-req admin PUT /api/admin/users/1 '{"email":"admin@example.com","display_name":"管理者","role":"editor","is_active":true}'
-out "最後の admin は降格できない"
-req admin PUT /api/admin/users/1 '{"email":"admin@example.com","display_name":"管理者","role":"admin","is_active":false}'
-out "最後の admin は無効にできない"
+out "admin can be demoted if another admin exists" "$USER_FIELDS"
+req admin PUT /api/admin/users/1 '{"email":"admin@example.com","display_name":"Administrator","role":"editor","is_active":true}'
+out "last admin cannot be demoted"
+req admin PUT /api/admin/users/1 '{"email":"admin@example.com","display_name":"Administrator","role":"admin","is_active":false}'
+out "last admin cannot be deactivated"
 req admin DELETE /api/admin/users/1
-out "最後の admin は削除できない"
+out "last admin cannot be deleted"
 
-echo "# 無効化とパスワードの再設定はセッションを消す"
+echo "# Deactivation and password reset clear sessions"
 req user POST /api/auth/login "{\"login\":\"${P}a\",\"password\":\"password-1\"}"
-out "A のログイン" '.login_name'
+out "A logs in" '.login_name'
 req admin PUT "/api/admin/users/$USER_A" "{\"email\":\"${P}a2@example.com\",\"display_name\":\"A2\",\"role\":\"editor\",\"is_active\":false}"
-out "A を無効にする" '.is_active'
+out "deactivate A" '.is_active'
 req user GET /api/auth/me
-out "無効にした A のセッション"
+out "session of deactivated A"
 req admin PUT "/api/admin/users/$USER_A" "{\"email\":\"${P}a2@example.com\",\"display_name\":\"A2\",\"role\":\"editor\",\"is_active\":true}"
-out "A を有効に戻す" '.is_active'
+out "reactivate A" '.is_active'
 req user POST /api/auth/login "{\"login\":\"${P}a\",\"password\":\"password-1\"}"
-out "A のログイン" '.login_name'
+out "A logs in again" '.login_name'
 req admin PUT "/api/admin/users/$USER_A/password" '{"password":"password-2"}'
-out "A のパスワードの再設定"
+out "reset A's password"
 req user GET /api/auth/me
-out "再設定前の A のセッション"
+out "A's session from before the reset"
 req user POST /api/auth/login "{\"login\":\"${P}a\",\"password\":\"password-2\"}"
-out "新しいパスワードでログイン" '.login_name'
+out "log in with the new password" '.login_name'
 req admin PUT /api/admin/users/999999/password '{"password":"password-2"}'
-out "存在しないユーザーのパスワード"
+out "password of nonexistent user"
 
-echo "# カテゴリ"
+echo "# Categories"
 req admin POST /api/admin/categories '{"name":"   ","slug":"x"}'
-out "名前が空白だけ"
+out "blank category name"
 req admin POST /api/admin/categories "{\"name\":\"${P}c\",\"slug\":\"-${P}c\"}"
-out "スラッグの形式（先頭のハイフン）"
+out "invalid slug (leading hyphen)"
 req admin POST /api/admin/categories "{\"name\":\"${P}c\",\"slug\":\"${P}c--x\"}"
-out "スラッグの形式（連続するハイフン）"
+out "invalid slug (consecutive hyphens)"
 req admin POST /api/admin/categories "{\"name\":\" Cat ${P} \",\"slug\":\"${P}c\",\"description\":\"   \"}"
-out "作成（名前の前後の空白を取る。空白だけの説明は null）" '{name, slug, description}'
+out "create category (trims name, blank description is null)" '{name, slug, description}'
 CAT_C=$(json .category_id)
 req admin POST /api/admin/categories "{\"name\":\"CAT ${P^^}\",\"slug\":\"${P}d\"}"
-out "名前の重複（大文字小文字を区別しない）"
+out "duplicate category name (case-insensitive)"
 req admin POST /api/admin/categories "{\"name\":\"${P}d\",\"slug\":\"${P}c\"}"
-out "スラッグの重複"
+out "duplicate category slug"
 req admin POST /api/admin/categories "{\"name\":\"${P}d\",\"slug\":\"${P}d\",\"description\":\" 説明 \"}"
-out "作成" '{name, slug, description}'
+out "create category" '{name, slug, description}'
 CAT_D=$(json .category_id)
 req admin PUT /api/admin/categories/999999 '{"name":"z","slug":"z"}'
-out "存在しないカテゴリの更新"
+out "update nonexistent category"
 req admin PUT "/api/admin/categories/$CAT_D" "{\"name\":\"cat $P\",\"slug\":\"${P}d\"}"
-out "更新で名前の重複"
+out "duplicate name on category update"
 req admin PUT "/api/admin/categories/$CAT_D" "{\"name\":\"${P}d\",\"slug\":\"${P}c\"}"
-out "更新でスラッグの重複"
+out "duplicate slug on category update"
 req admin PUT "/api/admin/categories/$CAT_D" "{\"name\":\"${P}d2\",\"slug\":\"${P}d2\"}"
-out "更新" '{name, slug, description}'
+out "update category" '{name, slug, description}'
 UNCAT=$(curl -s "$BASE_URL/api/categories" | jq '.[] | select(.slug == "uncategorized") | .category_id')
-req admin PUT "/api/admin/categories/$UNCAT" '{"name":"未分類","slug":"misc"}'
-out "未分類のスラッグは変えられない"
-req admin PUT "/api/admin/categories/$UNCAT" '{"name":"未分類","slug":"uncategorized","description":"カテゴリが指定されていない記事"}'
-out "未分類の名前・説明は変えられる" '{name, slug}'
+req admin PUT "/api/admin/categories/$UNCAT" '{"name":"Uncategorized","slug":"misc"}'
+out "uncategorized slug cannot change"
+req admin PUT "/api/admin/categories/$UNCAT" '{"name":"Uncategorized","slug":"uncategorized","description":"Posts with no category"}'
+out "uncategorized name and description can change" '{name, slug}'
 req admin DELETE "/api/admin/categories/$UNCAT"
-out "未分類は削除できない"
+out "uncategorized cannot be deleted"
 req admin DELETE /api/admin/categories/999999
-out "存在しないカテゴリの削除"
+out "delete nonexistent category"
 
-echo "# 記事の作成"
+echo "# Create posts"
 POST_FIELDS='{title, slug, excerpt, content, status, published: (.published_at != null), author: .author_display_name, categories: [.categories[].slug]}'
 req user POST /api/admin/posts "{\"title\":\"  \",\"slug\":\"${P}p\"}"
-out "タイトルが空白だけ"
+out "blank title"
 req user POST /api/admin/posts "{\"title\":\"T\",\"slug\":\"${P}P\"}"
-out "スラッグの形式（大文字）"
+out "invalid slug (uppercase)"
 req user POST /api/admin/posts "{\"title\":\"T\",\"slug\":\"${P}p\",\"category_ids\":[999999]}"
-out "存在しないカテゴリ"
+out "nonexistent category on create"
 req user POST /api/admin/posts "{\"title\":\" 記事 P \",\"slug\":\"${P}p\",\"excerpt\":\"  \"}"
-out "作成（カテゴリ未指定は未分類。下書き）" "$POST_FIELDS"
+out "create post (no category means uncategorized, draft)" "$POST_FIELDS"
 POST_P=$(json .post_id)
 req user POST /api/admin/posts "{\"title\":\"重複\",\"slug\":\"${P}p\"}"
-out "スラッグの重複"
+out "duplicate post slug"
 req user POST /api/admin/posts "{\"title\":\"Q\",\"slug\":\"${P}q\",\"status\":\"published\",\"category_ids\":[$CAT_C,$CAT_C,$CAT_D],\"excerpt\":\" 抜粋 \",\"content\":\" 本文 \"}"
-out "公開で公開日時を省略すると現在時刻。カテゴリの重複は 1 つ" "$POST_FIELDS"
+out "published without publish time uses now, duplicate categories collapse" "$POST_FIELDS"
 POST_Q=$(json .post_id); Q_PUBLISHED=$(json .published_at)
 req user POST /api/admin/posts "{\"title\":\"R\",\"slug\":\"${P}r\",\"status\":\"draft\",\"published_at\":\"2030-01-01T00:00:00Z\",\"category_ids\":[]}"
-out "下書きの公開日時はそのまま。空のカテゴリは未分類" "$POST_FIELDS + {published_at}"
+out "draft keeps publish time, empty categories mean uncategorized" "$POST_FIELDS + {published_at}"
 POST_R=$(json .post_id)
 
-echo "# 記事の更新"
+echo "# Update posts"
 req admin POST /api/admin/posts "{\"title\":\"admin の記事\",\"slug\":\"${P}x\"}"
-out "admin の記事" '.author_display_name'
+out "admin's post" '.author_display_name'
 POST_X=$(json .post_id)
 req user PUT /api/admin/posts/999999 '{"title":"T","slug":"t"}'
-out "存在しない記事"
+out "update nonexistent post"
 req user PUT "/api/admin/posts/$POST_X" "{\"title\":\"T\",\"slug\":\"${P}x\"}"
-out "editor はほかの人の記事を編集できる" '{title, author: .author_display_name}'
+out "editor can edit others' posts" '{title, author: .author_display_name}'
 req admin PUT "/api/admin/users/$USER_A" "{\"email\":\"${P}a2@example.com\",\"display_name\":\"A2\",\"role\":\"author\",\"is_active\":true}"
-out "A を author にする" '.role'
+out "make A an author" '.role'
 req user PUT "/api/admin/posts/$POST_X" "{\"title\":\"T2\",\"slug\":\"${P}x\"}"
-out "author はほかの人の記事を編集できない"
+out "author cannot edit others' posts"
 req user PUT "/api/admin/posts/$POST_Q" "{\"title\":\"Q\",\"slug\":\"${P}p\",\"status\":\"published\"}"
-out "更新でスラッグの重複"
+out "duplicate slug on post update"
 req user PUT "/api/admin/posts/$POST_Q" "{\"title\":\" Q2 \",\"slug\":\"${P}q\",\"status\":\"published\"}"
-out "公開日時を省略すると既存の値（カテゴリ未指定は変更しない）" "$POST_FIELDS + {same_published_at: (.published_at == \"$Q_PUBLISHED\")}"
+out "omitted publish time keeps existing value (omitted categories unchanged)" "$POST_FIELDS + {same_published_at: (.published_at == \"$Q_PUBLISHED\")}"
 req user PUT "/api/admin/posts/$POST_Q" "{\"title\":\"Q3\",\"slug\":\"${P}q\",\"status\":\"private\",\"category_ids\":[]}"
-out "非公開で公開日時を省略すると null。空のカテゴリは未分類" "$POST_FIELDS"
+out "private without publish time is null, empty categories mean uncategorized" "$POST_FIELDS"
 req user PUT "/api/admin/posts/$POST_Q" "{\"title\":\"Q4\",\"slug\":\"${P}q\",\"status\":\"published\",\"category_ids\":[$CAT_D]}"
-out "公開日時がなければ現在時刻" "$POST_FIELDS"
+out "published with no publish time uses now" "$POST_FIELDS"
 req user PUT "/api/admin/posts/$POST_R" "{\"title\":\"R\",\"slug\":\"${P}r\",\"category_ids\":[999999]}"
-out "存在しないカテゴリ"
+out "nonexistent category on update"
 req anon GET "/api/posts?category=${P}d2"
-out "公開側のカテゴリの絞り込み" '{total, slugs: [.items[].slug]}'
+out "public category filter" '{total, slugs: [.items[].slug]}'
 req anon GET /api/categories
-out "カテゴリの記事数" "[.[] | select(.slug | startswith(\"$P\")) | {slug, post_count, published_post_count}]"
+out "category post counts" "[.[] | select(.slug | startswith(\"$P\")) | {slug, post_count, published_post_count}]"
 
-echo "# 記事の削除"
+echo "# Delete posts"
 req user DELETE /api/admin/posts/999999
-out "存在しない記事"
+out "delete nonexistent post"
 req user DELETE "/api/admin/posts/$POST_X"
-out "author はほかの人の記事を削除できない"
+out "author cannot delete others' posts"
 req user DELETE "/api/admin/posts/$POST_R"
-out "自分の記事を削除する"
+out "delete own post"
 req admin DELETE "/api/admin/categories/$CAT_D"
-out "記事の付いたカテゴリを削除する"
+out "delete category that has posts"
 req admin GET "/api/admin/posts/$POST_Q"
-out "削除したカテゴリは記事から外れる" '[.categories[].slug]'
+out "deleted category is removed from posts" '[.categories[].slug]'
 
-echo "# ユーザーの削除"
+echo "# Delete users"
 req admin DELETE "/api/admin/users/$USER_A"
-out "記事があれば引き継ぎ先が必要"
+out "posts require a reassignee"
 req admin DELETE "/api/admin/users/$USER_A?reassign_to=$USER_A"
-out "引き継ぎ先が自分"
+out "reassignee is the user itself"
 req admin DELETE "/api/admin/users/$USER_A?reassign_to=999999"
-out "存在しない引き継ぎ先"
+out "nonexistent reassignee"
 req admin DELETE "/api/admin/users/$USER_A?reassign_to=$USER_B"
-out "引き継いで削除"
+out "delete with reassignment"
 req user GET /api/auth/me
-out "削除したユーザーのセッション"
+out "session of deleted user"
 req admin GET "/api/admin/posts/$POST_P"
-out "記事は引き継ぎ先のもの" '.author_display_name'
+out "posts belong to the reassignee" '.author_display_name'
 req admin DELETE "/api/admin/users/$USER_B?reassign_to=1"
-out "記事を持つ B を引き継いで削除"
+out "delete B (has posts) with reassignment"
 req admin DELETE /api/admin/users/999999
-out "存在しないユーザーの削除"
+out "delete nonexistent user"
 
-echo "# 後片付け"
+echo "# Cleanup"
 req admin DELETE "/api/admin/posts/$POST_P"
-out "記事 P の削除"
+out "delete post P"
 req admin DELETE "/api/admin/posts/$POST_Q"
-out "記事 Q の削除"
+out "delete post Q"
 req admin DELETE "/api/admin/posts/$POST_X"
-out "記事 X の削除"
+out "delete post X"
 req admin DELETE "/api/admin/categories/$CAT_C"
-out "カテゴリ C の削除"
+out "delete category C"

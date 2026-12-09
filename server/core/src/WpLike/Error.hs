@@ -1,7 +1,7 @@
 {-# LANGUAGE NoFieldSelectors #-}
--- | API のエラーと、その HTTP 応答への変換
+-- | API errors and their conversion to HTTP responses
 --
--- 応答の形: @{ "error": "not_found", "message": "post not found." }@
+-- Response shape: @{ "error": "not_found", "message": "post not found." }@
 module WpLike.Error
   ( ApiError (..)
   , badRequest
@@ -46,12 +46,12 @@ notFound = ApiError status404 "not_found"
 conflict = ApiError status409 "conflict"
 internalError = ApiError status500 "internal_error"
 
--- | SQL Server のエラー番号とメッセージを API のエラーにする。
+-- | Turn a SQL Server error number and message into an API error.
 --
--- 50001〜50005 はストアドが THROW する業務エラー（../sql/05_create_procedures.sql の規約）。
--- 規約外の番号は 'Nothing'（サーバー内部のエラーとして扱う）。
--- 例外の型は DB のライブラリごとに違うので、番号とメッセージを取り出すのは各バックエンド
--- （'WpLike.Repo.Repo' の classifyError）。
+-- 50001-50005 are business errors THROWn by stored procedures (the convention in ../sql/05_create_procedures.sql).
+-- Numbers outside the convention give 'Nothing' (treated as internal server errors).
+-- The exception type differs per DB library, so extracting the number and message is up to each backend
+-- (classifyError of 'WpLike.Repo.Repo').
 fromDbError :: Int -> Text -> Maybe ApiError
 fromDbError number msg = case number of
   50001 -> Just (badRequest msg)
@@ -59,7 +59,7 @@ fromDbError number msg = case number of
   50003 -> Just (notFound msg)
   50004 -> Just (forbidden msg)
   50005 -> Just (conflict msg)
-  -- 事前チェックをすり抜けた同時登録（ユニーク制約・ユニークインデックス違反）
+  -- Concurrent registrations that slipped past the pre-checks (unique constraint / unique index violation)
   2627 -> Just (conflict "already exists.")
   2601 -> Just (conflict "already exists.")
   _ -> Nothing

@@ -1,4 +1,4 @@
-// 管理画面: 記事の一覧と編集
+// Admin: post list and editor
 import { computed, reactive, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { api, errorMessage } from '../api.js';
@@ -21,7 +21,7 @@ export const AdminPostsPage = {
       .then((list) => {
         categories.value = list;
       })
-      .catch(() => {}); // 絞り込みの選択肢が出ないだけ（401 は共通の処理でログイン画面へ）
+      .catch(() => {}); // only the filter options are missing (401 goes to the login screen via the shared handler)
 
     async function load() {
       const q = route.query;
@@ -115,15 +115,15 @@ export const AdminPostEditPage = {
         categories.value = cats;
         if (p) {
           fill(p);
-          document.title = `「${p.title}」の編集 | wp-like`;
+          document.title = `Edit "${p.title}" | wp-like`;
         } else {
           post.value = null;
           Object.assign(form, emptyForm());
           slugTouched.value = false;
-          document.title = '新しい記事 | wp-like';
+          document.title = 'Add New Post | wp-like';
         }
       } catch (err) {
-        state.loadError = err.status === 404 ? '記事が見つかりません。' : errorMessage(err);
+        state.loadError = err.status === 404 ? 'Post not found.' : errorMessage(err);
       } finally {
         state.loading = false;
       }
@@ -131,7 +131,7 @@ export const AdminPostEditPage = {
 
     watch(() => props.id, load, { immediate: true });
 
-    // 新しい記事では、スラッグを手で変えるまでタイトルから自動で作る
+    // For a new post, generate the slug from the title until it is edited manually
     watch(
       () => form.title,
       (title) => {
@@ -140,10 +140,10 @@ export const AdminPostEditPage = {
     );
 
     function validate() {
-      errors.title = form.title.trim() ? '' : 'タイトルを入力してください。';
+      errors.title = form.title.trim() ? '' : 'Title is required.';
       errors.slug = isValidSlug(form.slug.trim())
         ? ''
-        : 'スラッグは英小文字・数字・ハイフンで入力してください（例: my-first-post）。';
+        : 'Slug may contain only lowercase letters, numbers and hyphens (e.g. my-first-post).';
       return !errors.title && !errors.slug;
     }
 
@@ -163,11 +163,11 @@ export const AdminPostEditPage = {
       try {
         if (isNew.value) {
           const created = await api.post('/api/admin/posts', body);
-          notify('記事を作成しました。');
+          notify('Post created.');
           await router.replace({ name: 'admin-post-edit', params: { id: String(created.post_id) } });
         } else {
           fill(await api.put(`/api/admin/posts/${props.id}`, body));
-          notify('記事を保存しました。');
+          notify('Post saved.');
         }
       } catch (err) {
         state.error = errorMessage(err);
@@ -177,10 +177,10 @@ export const AdminPostEditPage = {
     }
 
     async function remove() {
-      if (!window.confirm(`記事「${post.value.title}」を削除しますか？ この操作は元に戻せません。`)) return;
+      if (!window.confirm(`Delete the post "${post.value.title}"? This cannot be undone.`)) return;
       try {
         await api.del(`/api/admin/posts/${props.id}`);
-        notify('記事を削除しました。');
+        notify('Post deleted.');
         await router.push({ name: 'admin-posts' });
       } catch (err) {
         state.error = errorMessage(err);

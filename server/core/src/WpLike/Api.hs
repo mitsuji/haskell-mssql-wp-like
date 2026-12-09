@@ -1,7 +1,7 @@
--- | HTTP API（JSON）と静的ファイルの配信
+-- | HTTP API (JSON) and static file serving
 --
--- 認証はクッキー (wp_like_session, HttpOnly, SameSite=Lax) のセッション。
--- エンドポイントの一覧は ../README.md を参照。
+-- Authentication uses a cookie session (wp_like_session, HttpOnly, SameSite=Lax).
+-- See ../README.md for the list of endpoints.
 module WpLike.Api
   ( Env (..)
   , application
@@ -59,7 +59,7 @@ import Web.Scotty.Cookie (getCookie, setCookie)
 data Env = Env
   { config :: Config
   , repo :: Repo
-    -- ^ DB アクセス（バックエンドごとの実装）
+    -- ^ DB access (implemented per backend)
   }
 
 application :: Env -> IO Application
@@ -71,7 +71,7 @@ sessionCookieName :: ByteString
 sessionCookieName = "wp_like_session"
 
 ------------------------------------------------------------------------------
--- ルーティング
+-- Routing
 
 routes :: Env -> Bool -> ScottyM ()
 routes env hasStatic = do
@@ -85,7 +85,7 @@ routes env hasStatic = do
     liftIO env.repo.ping
     json (object ["status" .= ("ok" :: Text), "backend" .= env.repo.backendName])
 
-  -- 認証 -------------------------------------------------------------------
+  -- Authentication -----------------------------------------------------------
 
   post "/api/auth/login" $ do
     r <- jsonData :: ActionM LoginReq
@@ -107,7 +107,7 @@ routes env hasStatic = do
 
   get "/api/auth/me" $ requireUser env >>= json
 
-  -- 自分のパスワードの変更。ほかの端末のセッションはすべて無効になる
+  -- Change your own password. All sessions on other devices are invalidated
   put "/api/auth/password" $ do
     user <- requireUser env
     r <- jsonData :: ActionM ChangePasswordReq
@@ -121,7 +121,7 @@ routes env hasStatic = do
     startSession env user
     status status204
 
-  -- 公開側 -----------------------------------------------------------------
+  -- Public side --------------------------------------------------------------
 
   get "/api/posts" $ do
     category <- queryParamMaybe "category"
@@ -135,7 +135,7 @@ routes env hasStatic = do
 
   get "/api/categories" $ liftIO (env.repo.categoryList) >>= json
 
-  -- 管理画面: 記事（ログインユーザー。編集・削除の可否はストアドが判定する）
+  -- Admin: posts (logged-in users; the stored procedure decides whether a post can be edited or deleted)
 
   get "/api/admin/posts" $ do
     _ <- requireUser env
@@ -172,7 +172,7 @@ routes env hasStatic = do
     liftIO (env.repo.postDelete user.userId pid)
     status status204
 
-  -- 管理画面: カテゴリ（参照はログインユーザー、変更は admin / editor）
+  -- Admin: categories (logged-in users can read; admin / editor can modify)
 
   get "/api/admin/categories" $ requireUser env >> liftIO (env.repo.categoryList) >>= json
 
@@ -195,7 +195,7 @@ routes env hasStatic = do
     liftIO (env.repo.categoryDelete cid)
     status status204
 
-  -- 管理画面: ユーザー（admin のみ）
+  -- Admin: users (admin only)
 
   get "/api/admin/users" $ do
     requireRole env [Admin]
@@ -232,7 +232,7 @@ routes env hasStatic = do
     liftIO (env.repo.userSetPassword uid hash)
     status status204
 
-  -- 記事を持つユーザーは ?reassign_to=<user_id> で記事の引き継ぎ先を指定する
+  -- For a user who has posts, ?reassign_to=<user_id> specifies who takes over the posts
   delete "/api/admin/users/:id" $ do
     requireRole env [Admin]
     uid <- pathParam "id"
@@ -240,7 +240,7 @@ routes env hasStatic = do
     liftIO (env.repo.userDelete uid reassignTo)
     status status204
 
-  -- それ以外: /api は 404、ほかの GET はクライアント (Vue Router の history モード) の index.html
+  -- Everything else: 404 under /api; other GETs get the client's index.html (Vue Router history mode)
   S.notFound $ do
     req <- request
     let index = env.config.staticDir </> "index.html"
@@ -254,9 +254,9 @@ routes env hasStatic = do
       else throw (notFound "not found.")
 
 ------------------------------------------------------------------------------
--- セッション
+-- Sessions
 
--- | 有効なセッションの (session_id, ユーザー)
+-- | (session_id, user) of a valid session
 currentSession :: Env -> ActionM (Maybe (ByteString, User))
 currentSession env = do
   token <- getCookie (T.pack (BC.unpack sessionCookieName))
@@ -272,7 +272,7 @@ requireRole env roles = do
   user <- requireUser env
   unless (user.role `elem` roles) $ throw (forbidden "permission denied.")
 
--- | セッションを作り、クッキーを設定する
+-- | Create a session and set the cookie
 startSession :: Env -> User -> ActionM ()
 startSession env user = do
   (token, sid) <- liftIO newSessionToken
@@ -308,9 +308,9 @@ validatePassword p =
     throw (badRequest ("password must be at least " <> T.pack (show minPasswordLength) <> " characters."))
 
 ------------------------------------------------------------------------------
--- 小物
+-- Helpers
 
--- | ?page=（1 から）&per_page=（1〜100）
+-- | ?page= (from 1) &per_page= (1-100)
 paging :: Int -> ActionM (Int, Int)
 paging defPerPage = do
   page <- fromMaybe 1 <$> queryParamMaybe "page"
@@ -333,7 +333,7 @@ orNotFound :: Text -> Maybe a -> ActionM a
 orNotFound msg = maybe (throw (notFound msg)) pure
 
 ------------------------------------------------------------------------------
--- エラー
+-- Errors
 
 errorHandler :: Env -> SomeException -> ActionM ()
 errorHandler env e
@@ -356,9 +356,9 @@ respond :: ApiError -> ActionM ()
 respond a = status a.status >> json a
 
 ------------------------------------------------------------------------------
--- ミドルウェア
+-- Middleware
 
--- | 基本的なセキュリティヘッダー
+-- | Basic security headers
 securityHeaders :: Middleware
 securityHeaders app req send = app req $ \res ->
   send $
@@ -371,8 +371,8 @@ securityHeaders app req send = app req $ \res ->
       )
       res
 
--- | 状態を変えるリクエスト (POST / PUT / PATCH / DELETE) は、Origin ヘッダーがあれば
--- 自分自身 (Host) と一致することを要求する。SameSite=Lax のクッキーに加えた CSRF 対策。
+-- | Requests that change state (POST / PUT / PATCH / DELETE) must, if they carry an Origin header,
+-- match this server itself (Host). CSRF protection on top of the SameSite=Lax cookie.
 checkOrigin :: Middleware
 checkOrigin app req send
   | requestMethod req `elem` [methodGet, methodHead, "OPTIONS"] = app req send

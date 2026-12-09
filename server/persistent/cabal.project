@@ -1,7 +1,7 @@
--- wp-like のバックエンド: persistent（persistent-mssql）
---   cabal build / cabal run wp-like-server-persistent（このディレクトリで）
--- persistent-mssql は resource-pool < 0.5 なので、ほかのバックエンドとは別のプロジェクトにしている
+-- wp-like backend: persistent (persistent-mssql)
+--   cabal build / cabal run wp-like-server-persistent (in this directory)
+-- persistent-mssql requires resource-pool < 0.5, so it is a separate project from the other backends
 packages: . ../core
 
--- 再現性のため Hackage の索引の時点を固定する（更新するときはこの日時を進める）
+-- Pin the Hackage index state for reproducibility (advance this timestamp to update)
 index-state: hackage.haskell.org 2026-12-08T00:40:50Z

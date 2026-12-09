@@ -1,18 +1,18 @@
 {-# LANGUAGE NoFieldSelectors #-}
 
--- | API で扱う値（DB のライブラリに依存しない）
+-- | Values used by the API (independent of the DB library)
 --
--- 各バックエンドが DB の行をこれらの型に変換する。
--- JSON のキーはフィールド名を snake_case にしたもの（userId → user_id）。
+-- Each backend converts DB rows into these types.
+-- JSON keys are the field names in snake_case (userId -> user_id).
 module WpLike.Model
-  ( -- * 値
+  ( -- * Values
     Role (..)
   , roleText
   , parseRole
   , PostStatus (..)
   , statusText
   , parseStatus
-    -- * 行
+    -- * Rows
   , User (..)
   , AuthUser (..)
   , SessionUser (..)
@@ -20,7 +20,7 @@ module WpLike.Model
   , Post (..)
   , Category (..)
   , CategoryStats (..)
-    -- * リクエスト
+    -- * Requests
   , LoginReq (..)
   , ChangePasswordReq (..)
   , UserCreateReq (..)
@@ -28,7 +28,7 @@ module WpLike.Model
   , SetPasswordReq (..)
   , CategoryReq (..)
   , PostReq (..)
-    -- * 応答
+    -- * Responses
   , Page (..)
   ) where
 
@@ -52,7 +52,7 @@ jsonOptions :: Options
 jsonOptions = defaultOptions {fieldLabelModifier = camelTo2 '_', omitNothingFields = False}
 
 ------------------------------------------------------------------------------
--- 値（DB では varchar の文字列）
+-- Values (varchar strings in the DB)
 
 data Role = Admin | Editor | Author
   deriving stock (Show, Eq, Ord, Enum, Bounded)
@@ -93,9 +93,9 @@ instance ToJSON PostStatus where toJSON = toJSON . statusText
 instance FromJSON PostStatus where parseJSON = withText "status" (either fail pure . parseStatus)
 
 ------------------------------------------------------------------------------
--- 行
+-- Rows
 
--- | ユーザー（password_hash は含まない）
+-- | A user (without password_hash)
 data User = User
   { userId :: Int
   , loginName :: Text
@@ -112,13 +112,13 @@ instance ToJSON User where
   toJSON = genericToJSON jsonOptions
   toEncoding = genericToEncoding jsonOptions
 
--- | ログイン時に読むユーザーとパスワードハッシュ。JSON にはしない。
+-- | A user and password hash read at login. Not serialized to JSON.
 data AuthUser = AuthUser User Text
 
--- | 有効なセッションのユーザーと有効期限
+-- | The user of a valid session and its expiration time
 data SessionUser = SessionUser User UTCTime
 
--- | 記事に付いたカテゴリ
+-- | A category attached to a post
 data CategoryRef = CategoryRef
   { categoryId :: Int
   , name :: Text
@@ -133,7 +133,7 @@ instance ToJSON CategoryRef where
 instance FromJSON CategoryRef where
   parseJSON = genericParseJSON jsonOptions
 
--- | 記事（著者の表示名と、名前順のカテゴリ付き）
+-- | A post (with the author's display name and categories ordered by name)
 data Post = Post
   { postId :: Int
   , authorId :: Int
@@ -154,7 +154,7 @@ instance ToJSON Post where
   toJSON = genericToJSON jsonOptions
   toEncoding = genericToEncoding jsonOptions
 
--- | カテゴリ
+-- | A category
 data Category = Category
   { categoryId :: Int
   , name :: Text
@@ -169,7 +169,7 @@ instance ToJSON Category where
   toJSON = genericToJSON jsonOptions
   toEncoding = genericToEncoding jsonOptions
 
--- | カテゴリと記事数（post_count は全記事、published_post_count は公開中の記事）
+-- | A category with post counts (post_count is all posts, published_post_count is published posts)
 data CategoryStats = CategoryStats
   { categoryId :: Int
   , name :: Text
@@ -187,9 +187,9 @@ instance ToJSON CategoryStats where
   toEncoding = genericToEncoding jsonOptions
 
 ------------------------------------------------------------------------------
--- リクエスト（省略できる項目は Maybe）
+-- Requests (optional fields are Maybe)
 
--- | POST /api/auth/login。login はログイン名またはメールアドレス
+-- | POST /api/auth/login. login is a login name or an email address
 data LoginReq = LoginReq
   { login :: Text
   , password :: Text
@@ -250,9 +250,9 @@ instance FromJSON CategoryReq where parseJSON = genericParseJSON jsonOptions
 
 -- | POST /api/admin/posts, PUT /api/admin/posts/:id
 --
--- * status を省略すると draft
--- * published_at を省略して published にすると、現在時刻（更新時は元の公開日時）
--- * category_ids を省略すると、作成時は「未分類」、更新時は変更しない。[] なら「未分類」
+-- * If status is omitted, draft
+-- * If published_at is omitted and the post is published, the current time (on update, the original publication time)
+-- * If category_ids is omitted, "Uncategorized" on create and unchanged on update. [] means "Uncategorized"
 data PostReq = PostReq
   { title :: Text
   , slug :: Text
@@ -267,9 +267,9 @@ data PostReq = PostReq
 instance FromJSON PostReq where parseJSON = genericParseJSON jsonOptions
 
 ------------------------------------------------------------------------------
--- 応答
+-- Responses
 
--- | 一覧の 1 ページ
+-- | One page of a list
 data Page a = Page
   { items :: [a]
   , total :: Int

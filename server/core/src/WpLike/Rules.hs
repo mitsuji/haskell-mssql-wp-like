@@ -1,33 +1,33 @@
 {-# LANGUAGE NoFieldSelectors #-}
 
--- | 業務ルール（テーブルへ直接書き込むバックエンド hrr / persistent が使う）
+-- | Business rules (used by the backends that write tables directly: hrr / persistent)
 --
--- ストアドプロシージャ（../../sql/05_create_procedures.sql）が DB の中で行っている
--- 入力チェックと値の決め方を、DB に依存しない純粋な関数にしたもの。
--- エラーのメッセージはストアドと同じ（クライアントがメッセージで日本語に直すので）。
+-- The input validation and value derivation that the stored procedures (../../sql/05_create_procedures.sql)
+-- perform inside the DB, as pure functions independent of the DB.
+-- Error messages are the same as the stored procedures' (because the client translates them into Japanese by message).
 --
--- DB を読む必要があるチェック（重複、存在、編集権限、「最後の admin」）の判定とエラーもここに置き、
--- DB を読む部分だけを各バックエンドが書く。
+-- The decisions and errors for checks that need DB reads (duplicates, existence, edit permission, "the last active admin") also live here;
+-- each backend writes only the DB-reading part.
 module WpLike.Rules
-  ( -- * 文字列
+  ( -- * Strings
     trimSql
   , optionalText
   , isValidSlug
   , isValidEmail
-    -- * 入力チェック（ストアドの 50001）
+    -- * Input validation (stored procedure error 50001)
   , NewUser (..)
   , validateUserCreate
   , validateUserUpdate
   , validateCategory
   , PostValues (..)
   , validatePost
-    -- * 値の決め方
+    -- * Value derivation
   , publishedAtOnCreate
   , publishedAtOnUpdate
   , canEditPost
   , reducesActiveAdmins
   , defaultCategorySlug
-    -- * DB を読んで判定するエラー
+    -- * Errors decided by reading the DB
   , userNotFound
   , loginNameExists
   , emailExists
@@ -56,9 +56,9 @@ import WpLike.Error
 import WpLike.Model
 
 ------------------------------------------------------------------------------
--- 文字列
+-- Strings
 
--- | SQL の TRIM と同じ（前後の空白だけを取る。タブや改行は取らない）
+-- | Same as SQL TRIM (removes only leading and trailing spaces; not tabs or newlines)
 trimSql :: Text -> Text
 trimSql = T.dropAround (== ' ')
 
@@ -68,7 +68,7 @@ optionalText m = case trimSql <$> m of
   Just t | not (T.null t) -> Just t
   _ -> Nothing
 
--- | fn_is_valid_slug と同じ: [a-z0-9-] だけで、先頭・末尾がハイフンでなく、ハイフンが連続しない
+-- | Same as fn_is_valid_slug: only [a-z0-9-], no leading or trailing hyphen, no consecutive hyphens
 isValidSlug :: Text -> Bool
 isValidSlug s =
   not (T.null s)
@@ -77,22 +77,22 @@ isValidSlug s =
     && T.last s /= '-'
     && not ("--" `T.isInfixOf` s)
 
--- | email LIKE N'%_@_%' と同じ: @ の前後に 1 文字以上
+-- | Same as email LIKE N'%_@_%': at least one character before and after @
 isValidEmail :: Text -> Bool
 isValidEmail s = any ok [1 .. T.length s - 2]
   where
     ok i = T.index s i == '@'
 
--- | 列の長さを超える値（ストアドの引数では切り詰められるが、直接書き込むとエラーになるので先に検査する）
+-- | Values exceeding the column length (stored procedure arguments truncate them, but writing directly fails, so check first)
 tooLong :: Text -> Int -> Text -> Either ApiError ()
 tooLong field n v
   | T.length v > n = Left (badRequest (field <> " is too long."))
   | otherwise = Right ()
 
 ------------------------------------------------------------------------------
--- ユーザー
+-- Users
 
--- | 作成するユーザー（前後の空白を取った値）
+-- | A user to create (values with leading and trailing spaces removed)
 data NewUser = NewUser
   { loginName :: Text
   , email :: Text
@@ -101,7 +101,7 @@ data NewUser = NewUser
   , role :: Role
   }
 
--- | user_create の入力チェック
+-- | Input validation for user_create
 validateUserCreate :: UserCreateReq -> Text -> Either ApiError NewUser
 validateUserCreate r passwordHash = do
   let u =
@@ -121,7 +121,7 @@ validateUserCreate r passwordHash = do
   if isValidEmail u.email then pure () else Left (badRequest "email is invalid.")
   pure u
 
--- | user_update の入力チェック（前後の空白を取った値を返す）
+-- | Input validation for user_update (returns values with leading and trailing spaces removed)
 validateUserUpdate :: UserUpdateReq -> Either ApiError UserUpdateReq
 validateUserUpdate r = do
   let u =
@@ -139,7 +139,7 @@ validateUserUpdate r = do
   if isValidEmail u.email then pure () else Left (badRequest "email is invalid.")
   pure u
 
--- | 更新でアクティブな admin が減るか（いまアクティブな admin を降格・無効化する）
+-- | Whether the update reduces the number of active admins (demotes or deactivates a currently active admin)
 reducesActiveAdmins :: User -> UserUpdateReq -> Bool
 reducesActiveAdmins cur r = cur.role == Admin && cur.isActive && (r.role /= Admin || not r.isActive)
 
@@ -156,13 +156,13 @@ userHasPosts = conflict "user has posts. specify reassign_to_user_id."
 reassignToNotFound = notFound "reassign_to_user not found."
 
 ------------------------------------------------------------------------------
--- カテゴリ
+-- Categories
 
--- | 記事にカテゴリを指定しないときのカテゴリ（削除もスラッグの変更もできない）
+-- | The category used when a post specifies none (cannot be deleted or have its slug changed)
 defaultCategorySlug :: Text
 defaultCategorySlug = "uncategorized"
 
--- | category_create / category_update の入力チェック
+-- | Input validation for category_create / category_update
 validateCategory :: CategoryReq -> Either ApiError CategoryReq
 validateCategory r = do
   let c = CategoryReq {name = trimSql r.name, slug = r.slug, description = optionalText r.description}
@@ -183,9 +183,9 @@ defaultCategoryNotDeletable = conflict "the default category cannot be deleted."
 defaultCategorySlugFixed = conflict "the slug of the default category cannot be changed."
 
 ------------------------------------------------------------------------------
--- 記事
+-- Posts
 
--- | 書き込む記事の値（published_at は要求された値。実際の値は publishedAtOn* で決める）
+-- | Post values to write (published_at is the requested value; the actual value is decided by publishedAtOn*)
 data PostValues = PostValues
   { title :: Text
   , slug :: Text
@@ -194,10 +194,10 @@ data PostValues = PostValues
   , status :: PostStatus
   , publishedAt :: Maybe UTCTime
   , categoryIds :: Maybe [Int]
-  -- ^ 重複を除いたもの。Nothing は「指定なし」（作成では未分類、更新では変更しない）
+  -- ^ Deduplicated. Nothing means "not specified" (Uncategorized on create, unchanged on update)
   }
 
--- | post_create / post_update の入力チェック
+-- | Input validation for post_create / post_update
 validatePost :: PostReq -> Either ApiError PostValues
 validatePost r = do
   let v =
@@ -217,19 +217,19 @@ validatePost r = do
   if isValidSlug v.slug then pure () else Left (badRequest "slug is invalid.")
   pure v
 
--- | 作成時の公開日時: 公開で未指定なら現在時刻
+-- | Publication time on create: the current time if published and not specified
 publishedAtOnCreate :: PostValues -> UTCTime -> Maybe UTCTime
 publishedAtOnCreate v now
   | v.status == Published = Just (fromMaybe now v.publishedAt)
   | otherwise = v.publishedAt
 
--- | 更新時の公開日時: 公開で未指定なら、既存の公開日時か現在時刻
+-- | Publication time on update: if published and not specified, the existing publication time or the current time
 publishedAtOnUpdate :: PostValues -> Maybe UTCTime -> UTCTime -> Maybe UTCTime
 publishedAtOnUpdate v existing now
   | v.status == Published = Just (fromMaybe now (maybe existing Just v.publishedAt))
   | otherwise = v.publishedAt
 
--- | fn_can_edit_post と同じ: 有効なユーザーで、admin / editor ならすべて、author なら自分の記事
+-- | Same as fn_can_edit_post: an active user; admin / editor can edit everything, author only their own posts
 canEditPost :: User -> Int -> Bool
 canEditPost actor authorId =
   actor.isActive && (actor.role `elem` [Admin, Editor] || actor.userId == authorId)
