@@ -12,31 +12,16 @@ module WpLike.Backend.MssqlSimple.Rows
   ) where
 
 import Data.Aeson (eitherDecodeStrict)
-import Data.ByteString (ByteString)
 import Data.Proxy (Proxy (..))
 import Data.Text (Text)
-import Data.Text.Encoding (decodeLatin1, decodeUtf8', encodeUtf8)
+import Data.Text.Encoding (encodeUtf8)
 import Database.MSSQLServer.Query (FromField (..), FromRow (..), ToParam (..), field)
 import Database.Tds.Message (RawBytes, TypeInfo)
 import WpLike.Model
 
--- | Receive a varchar column as 'Text'.
---
--- mssql-simple can receive varchar only as 'ByteString' ('Text' is for nvarchar only).
--- The varchar columns (role, status, slug, password_hash) are restricted to ASCII by CHECK constraints etc., so
--- they are decoded as UTF-8 (a superset of ASCII).
-newtype Varchar = Varchar Text
-
-instance FromField Varchar where
-  fromField ti rb = Varchar <$> varcharText ti rb
-
+-- | Read a varchar column as 'Text' (mssql-simple >= 0.7.3 decodes it with the code page of its collation).
 varcharText :: TypeInfo -> RawBytes -> Either String Text
-varcharText ti rb = do
-  b <- fromField ti rb :: Either String ByteString
-  either (Left . show) Right (decodeUtf8' b)
-
-varchar :: Varchar -> Text
-varchar (Varchar t) = t
+varcharText = fromField
 
 instance FromField Role where fromField ti rb = varcharText ti rb >>= parseRole
 
@@ -57,7 +42,7 @@ instance FromRow User where
 
 -- | A user_get_auth row (fn_user_rows columns + password_hash (varchar))
 instance FromRow AuthUser where
-  fromRow = AuthUser <$> fromRow <*> (decodeLatin1 <$> field)
+  fromRow = AuthUser <$> fromRow <*> field
 
 -- | A session_get_user row (fn_user_rows columns + expires_at)
 instance FromRow SessionUser where
@@ -78,7 +63,7 @@ instance FromRow Post where
     authorId <- field
     authorDisplayName <- field
     title <- field
-    slug <- varchar <$> field
+    slug <- field
     excerpt <- field
     content <- field
     status <- field
@@ -93,7 +78,7 @@ instance FromRow Category where
   fromRow = do
     categoryId <- field
     name <- field
-    slug <- varchar <$> field
+    slug <- field
     description <- field
     createdAt <- field
     updatedAt <- field
@@ -104,7 +89,7 @@ instance FromRow CategoryStats where
   fromRow = do
     categoryId <- field
     name <- field
-    slug <- varchar <$> field
+    slug <- field
     description <- field
     createdAt <- field
     updatedAt <- field

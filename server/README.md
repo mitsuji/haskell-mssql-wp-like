@@ -27,7 +27,8 @@ Policies common to all backends:
 ## Build and run
 
 Requires GHC 9.4 or later and cabal (tested with GHC 9.4.7). Each backend is a separate cabal project
-(because persistent-mssql requires resource-pool < 0.5 and cannot share a project with the mssql-simple version's resource-pool 0.5).
+(`<backend>/cabal.project`), so a backend builds even when another one does not support the GHC in use
+(persistent 2.18 requires GHC < 9.14). `cabal build all` in this directory builds them all at once (`cabal.project`).
 
 ```bash
 cd server
@@ -126,7 +127,7 @@ Each backend provides `newRepo :: Config -> IO Repo`, and `app/Main.hs` just doe
   `update` / `delete` generate SQL that aliases the target table (`UPDATE app.users T0 SET ...`, `DELETE FROM app.users T0 WHERE ...`),
   which SQL Server does not accept (and no setting allows it). `tsqlUpdate` / `tsqlDelete` in `Write` rewrite it into the T-SQL form
   that declares the alias in the FROM clause (`UPDATE T0 SET ... FROM app.users T0 WHERE ...`, `DELETE T0 FROM app.users T0 WHERE ...`).
-  INSERT does not return the generated id, and statements with `?` run through `sp_executesql`, so `SCOPE_IDENTITY()` cannot be used either. Created rows are re-read by a unique column (login name, slug).
+  INSERT does not return the generated id, and statements with `?` run through `sp_executesql`, so a later `SCOPE_IDENTITY()` cannot read it. The connections are made with HDBC-mssql's `optLastInsertId`, which reads `SCOPE_IDENTITY()` in the same request, and the id comes from `lastInsertId`.
   Placeholder records list values in the order they appear in the SQL (match the field order to the SQL order).
 - **persistent**: For an existing table's `IDENTITY` int primary key, use `Id Int sql=..._id` (keys are `DbUserKey`, etc.; `toSqlKey` cannot be used).
   LIKE is `BackendSpecificFilter " LIKE "` (the surrounding spaces are required).

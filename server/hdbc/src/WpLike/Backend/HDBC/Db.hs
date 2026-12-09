@@ -7,6 +7,7 @@
 module WpLike.Backend.HDBC.Db
   ( Db
   , newDb
+  , newDbWith
   , withTransaction
   , ping
   , execProc
@@ -17,14 +18,18 @@ import Control.Monad (void)
 import Data.List (intercalate)
 import Data.Pool (Pool, defaultPoolConfig, destroyResource, newPool, putResource, takeResource)
 import Database.HDBC (SqlValue, commit, disconnect, quickQuery', rollback)
-import Database.HDBC.MSSQL (ConnectSettings, Connection, connectMSSQL, rawConnection)
+import Database.HDBC.MSSQL (ConnectSettings, Connection, Options, connectMSSQLWith, defaultOptions, rawConnection)
 import Database.MSSQLServer.Connection (isBroken)
 
 newtype Db = Db (Pool Connection)
 
 -- | Create the connection pool. Connections are opened on use and closed after 300 seconds unused.
 newDb :: ConnectSettings -> Int -> IO Db
-newDb settings size = Db <$> newPool (defaultPoolConfig (connectMSSQL settings) disconnect 300 size)
+newDb = newDbWith defaultOptions
+
+-- | 'newDb' with HDBC-mssql driver options (e.g. 'Database.HDBC.MSSQL.optLastInsertId').
+newDbWith :: Options -> ConnectSettings -> Int -> IO Db
+newDbWith opts settings size = Db <$> newPool (defaultPoolConfig (connectMSSQLWith opts settings) disconnect 300 size)
 
 -- | Borrow a connection from the pool and run in one transaction.
 --
