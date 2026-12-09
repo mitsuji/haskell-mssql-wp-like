@@ -1,6 +1,5 @@
 -- wp-like backend: persistent (persistent-mssql)
 --   cabal build / cabal run wp-like-server-persistent (in this directory)
--- persistent-mssql requires resource-pool < 0.5, so it is a separate project from the other backends
 packages: . ../core
 
 -- Pin the Hackage index state for reproducibility (advance this timestamp to update)

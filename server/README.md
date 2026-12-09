@@ -27,7 +27,8 @@ Policies common to all backends:
 ## Build and run
 
 Requires GHC 9.4 or later and cabal (tested with GHC 9.4.7). Each backend is a separate cabal project
-(because persistent-mssql requires resource-pool < 0.5 and cannot share a project with the mssql-simple version's resource-pool 0.5).
+(`<backend>/cabal.project`), so a backend builds even when another one does not support the GHC in use
+(persistent 2.18 requires GHC < 9.14). `cabal build all` in this directory builds them all at once (`cabal.project`).
 
 ```bash
 cd server
