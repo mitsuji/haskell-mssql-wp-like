@@ -101,7 +101,7 @@ Each backend provides `newRepo :: Config -> IO Repo`, and `app/Main.hs` just doe
 |---|---|
 | `WpLike.Backend.MssqlSimple` | Stored procedure calls (one function per stored procedure) |
 | `WpLike.Backend.MssqlSimple.Db` | Connection pool (resource-pool) and stored procedure invocation |
-| `WpLike.Backend.MssqlSimple.Rows` | Stored procedure result rows (`FromRow`). mssql-simple can receive varchar columns only as `ByteString`, so they are converted to `Text` |
+| `WpLike.Backend.MssqlSimple.Rows` | Stored procedure result rows (`FromRow`). varchar columns such as `role` / `status` are read as `Text` and parsed |
 | `WpLike.Backend.HDBC` | Read SQL (conditions built from strings and lists of values) and stored procedure calls. Reads can be swapped out as `Reads` |
 | `WpLike.Backend.HDBC.Db` | Connection pool and transactions (HDBC-mssql uses implicit transactions; commit on success, rollback on exception) |
 | `WpLike.Backend.HDBC.Convert` | Conversion between `[SqlValue]` rows and models |
@@ -115,7 +115,7 @@ Each backend provides `newRepo :: Config -> IO Repo`, and `app/Main.hs` just doe
 
 ### Library-specific notes
 
-- **mssql-simple**: varchar columns can be received only as `ByteString` (`Text` is for nvarchar only).
+- **mssql-simple**: varchar columns are read as `Text`, decoded with the code page of the column's collation (mssql-simple >= 0.7.3, ms-tds >= 0.5.1).
 - **HDBC-mssql**: Implicit transactions (nothing is committed until `commit`). `?` becomes a parameter of `sp_executesql`.
   datetime2 is `SqlLocalTime` (no time zone; stored in the DB as UTC). The error number is `seNativeError` of `SqlError`.
 - **HRR**: A string `value` becomes a `'...'` literal (without `N`), so it cannot be compared with Japanese text in nvarchar columns.
