@@ -3,6 +3,10 @@
 A sample of a small WordPress-like blog (public site and admin panel) built with Haskell and SQL Server.
 Database access is implemented with four different libraries, and you choose one at startup.
 
+A walkthrough of this app — how the same features are written with each library — is on the
+[mssql-simple documentation site](https://mitsuji.github.io/mssql-simple/wp-like.html)
+([日本語](https://mitsuji.github.io/mssql-simple/ja/wp-like.html)).
+
 | Directory | Contents |
 |---|---|
 | [`sql/`](sql/README.md) | SQL Server schema (schema `app`), stored procedures, and tSQLt unit tests. RCSI and snapshot isolation are enabled |
