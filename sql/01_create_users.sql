@@ -18,14 +18,14 @@
  *                 Direct access to the password_hash column and the sessions table is
  *                 DENYed in 02_create_tables.sql after the tables are created.
  *   - app_writer_role : Database role for web apps that write to tables directly
- *                 (the hrr / persistent backends in ../server). As a member of app_web_role
+ *                 (the hrr / persistent / beam backends in ../server). As a member of app_web_role
  *                 it inherits that role's permissions (SELECT, EXECUTE) and DENYs, and also has
  *                 INSERT / UPDATE / DELETE on users, categories, posts, post_categories
  *                 (GRANTed in 02_create_tables.sql after the tables are created).
  *                 It cannot write to sessions (stored procedures only).
  *   - $(APP_LOGIN) : Login/user the Haskell server connects as (writes go through stored
  *                 procedures; mssql-simple / hdbc backends). Default schema app, member of app_web_role.
- *   - $(WRITER_LOGIN) : Login/user that the backends writing tables directly (hrr / persistent)
+ *   - $(WRITER_LOGIN) : Login/user that the backends writing tables directly (hrr / persistent / beam)
  *                 connect as. Default schema app, member of app_writer_role.
  *                 Created only when WRITER_ENABLED = 1.
  *

@@ -1,8 +1,9 @@
--- wp-like server: the shared core and all four backends, to build them all at once (cabal build all).
+-- wp-like server: the shared core and all five backends, to build them all at once (cabal build all).
 -- Every backend also has its own project (<backend>/cabal.project), which run.sh and
 -- test/all-backends.sh use, so that a backend builds even when another one cannot be built with
 -- the GHC in use (e.g. persistent requires template-haskell < 2.24, i.e. GHC < 9.14).
-packages: core mssql-simple hdbc hrr persistent
+packages: core mssql-simple hdbc hrr persistent beam
 
--- Pin the Hackage index state for reproducibility (advance this timestamp to update)
-index-state: hackage.haskell.org 2026-12-09T07:01:11Z
+-- Pin the Hackage index state for reproducibility (advance this timestamp to update).
+-- The same as beam/cabal.project (beam-mssql needs mssql-simple >= 0.7.6; advance it past the beam-mssql 0.1.0.0 release).
+index-state: hackage.haskell.org 2026-12-13T03:23:17Z

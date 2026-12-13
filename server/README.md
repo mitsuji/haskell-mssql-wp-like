@@ -1,7 +1,7 @@
-# server — Haskell server (Scotty + 4 DB libraries)
+# server — Haskell server (Scotty + 5 DB libraries)
 
 Serves the blog's JSON API and the client's (Vue) static files.
-The API, authentication, and routing are shared (`core`); only DB access is implemented separately with four libraries.
+The API, authentication, and routing are shared (`core`); only DB access is implemented separately with five libraries.
 Whichever you choose, the API behaves the same (the same smoke tests and E2E tests pass).
 
 | Directory | Library | Reads | Writes |
@@ -10,12 +10,13 @@ Whichever you choose, the API behaves the same (the same smoke tests and E2E tes
 | `hdbc/` | [HDBC](https://hackage.haskell.org/package/HDBC) + [HDBC-mssql](https://hackage.haskell.org/package/HDBC-mssql) | SQL statements written as strings, with values passed via `?` placeholders (`quickQuery'`; rows are `[SqlValue]`) | Stored procedures (`EXEC ... @a = ?`) |
 | `hrr/` | [HRR](https://hackage.haskell.org/package/relational-query) (relational-query-HDBC) + HDBC-mssql | Typed `Relation`s built from table definitions (`defineTableDefault`) (joins, aggregates, window functions, subqueries, placeholders) | `insertValue` / `update` / `delete` with placeholders (writes tables directly) |
 | `persistent/` | [persistent](https://hackage.haskell.org/package/persistent) + [persistent-mssql](https://hackage.haskell.org/package/persistent-mssql) | Entity `get` / `getMany` / `selectList` / `count` with filters; only aggregates use `rawSql` | Entity `insert` / `update` / `updateWhere` / `delete` / `deleteWhere` (writes tables directly) |
+| `beam/` | [beam](https://haskell-beam.github.io/beam/) (beam-core) + [beam-mssql](https://hackage.haskell.org/package/beam-mssql) | Typed `Q` queries on table definitions (`related_` / `leftJoin_` joins, `aggregate_`, the window function `withWindow_`, `exists_` subqueries, `orderBy_` / `offset_` / `limit_`) | `insert` / `update` / `delete` (`OUTPUT INSERTED` via `runInsertReturningList` / `runUpdateReturningList`; writes tables directly) |
 
 Policies common to all backends:
 
 - **Writes** are done in one of two ways.
   - `mssql-simple/` and `hdbc/` use stored procedures (`../sql/05_create_procedures.sql`). The connecting user (`wp_like_web`) cannot write to tables (`app_web_role` has only SELECT and EXECUTE). Business errors (THROW 50001–50005 from the stored procedures) are converted to HTTP statuses.
-  - `hrr/` and `persistent/` write tables directly with their library. The connecting user is `wp_like_writer` (`app_writer_role`: the permissions of `app_web_role` plus INSERT / UPDATE / DELETE on tables other than sessions).
+  - `hrr/`, `persistent/` and `beam/` write tables directly with their library. The connecting user is `wp_like_writer` (`app_writer_role`: the permissions of `app_web_role` plus INSERT / UPDATE / DELETE on tables other than sessions).
     The input validation and permission checks that the stored procedures performed inside the DB are consolidated in `WpLike.Rules` in `core` (with the same error messages as the stored procedures), while checks that read the DB, such as duplicates, existence, and "the last active admin", are written by each backend with its library. Each operation runs in a single transaction.
     That there is no difference from the stored procedures is verified with `test/rules.sh` (below).
 - **Password verification and sessions use stored procedures in every backend** (`user_get_auth` / `session_*`). The `users.password_hash` column and the `sessions` table cannot be read directly (DENY).
@@ -29,13 +30,14 @@ Policies common to all backends:
 Requires GHC 9.4 or later and cabal (tested with GHC 9.4.7). Each backend is a separate cabal project
 (`<backend>/cabal.project`), so a backend builds even when another one does not support the GHC in use
 (persistent 2.18 requires GHC < 9.14). `cabal build all` in this directory builds them all at once (`cabal.project`).
+`beam/` needs beam-mssql 0.1 from Hackage and mssql-simple >= 0.7.6, so its index state (and that of `cabal.project`) is later than the others'.
 
 ```bash
 cd server
-WP_LIKE_DB_PASSWORD='...' ./run.sh mssql-simple   # or hdbc / hrr / persistent
+WP_LIKE_DB_PASSWORD='...' ./run.sh mssql-simple   # or hdbc / hrr / persistent / beam
 ```
 
-`hrr` and `persistent` connect with the direct-write login (`run.sh` defaults `WP_LIKE_DB_USER` to `wp_like_writer`).
+`hrr`, `persistent` and `beam` connect with the direct-write login (`run.sh` defaults `WP_LIKE_DB_USER` to `wp_like_writer`).
 Pass its password (`WRITER_PASSWORD` from `../sql`) in `WP_LIKE_DB_PASSWORD`.
 
 `run.sh` runs `cabal run wp-like-server-<backend>` in that backend's directory
@@ -58,13 +60,14 @@ The `backend` field of `GET /api/health` tells you which backend is running.
 | `WP_LIKE_PORT` | `3000` | HTTP port |
 | `WP_LIKE_DB_HOST` / `WP_LIKE_DB_PORT` | `localhost` / `1433` | SQL Server |
 | `WP_LIKE_DB_NAME` | `wp_like` | Database name |
-| `WP_LIKE_DB_USER` | `wp_like_web` | Connecting user (`APP_LOGIN` in `../sql`; `WRITER_LOGIN` for `hrr` / `persistent`) |
+| `WP_LIKE_DB_USER` | `wp_like_web` | Connecting user (`APP_LOGIN` in `../sql`; `WRITER_LOGIN` for `hrr` / `persistent` / `beam`) |
 | `WP_LIKE_DB_PASSWORD` | (required) | Connecting user's password (`APP_PASSWORD` / `WRITER_PASSWORD` in `../sql`) |
 | `WP_LIKE_DB_TRUST_SERVER_CERTIFICATE` | `false` | Do not verify the server certificate. Set `true` only for development servers with self-signed certificates (Docker, etc.) |
 | `WP_LIKE_DB_POOL_SIZE` | `10` | Maximum connection pool size |
 | `WP_LIKE_STATIC_DIR` | `../client` (or `../../client` if absent) | Location of the client. If not found, static files are not served |
 | `WP_LIKE_COOKIE_SECURE` | `true` | Add Secure to the session cookie. Set `false` only in development environments not served over HTTPS |
 | `WP_LIKE_SESSION_TTL_MINUTES` | `20160` | Session lifetime (minutes; default is 14 days) |
+| `WP_LIKE_BEAM_DEBUG` | (unset) | `beam` only: `1` prints each SQL statement beam sends (with its parameter values) to standard error |
 
 ## Layout
 
@@ -75,6 +78,7 @@ server/
   hdbc/          backend (wp-like-hdbc)
   hrr/           backend (wp-like-hrr; uses hdbc/'s connection pool and session stored procedure calls)
   persistent/    backend (wp-like-persistent)
+  beam/          backend (wp-like-beam)
   run.sh         chooses a backend and starts it
   test/          smoke tests, all-backend tests
 ```
@@ -112,6 +116,8 @@ Each backend provides `newRepo :: Config -> IO Repo`, and `app/Main.hs` just doe
 | `WpLike.Backend.HRR.Table.*` | Table definitions (`defineTableDefault`; one module per table because column names overlap). `UserAccounts` is a write-only users table including password_hash |
 | `WpLike.Backend.Persistent` | Reads and writes with entities, and session stored procedure calls |
 | `WpLike.Backend.Persistent.Schema` | Entities (matched to existing tables; migrations are not used). `PersistField` for `Role` / `PostStatus`. users has two entities: `DbUser` for reads (without password_hash) and the write-only `DbUserAccount` |
+| `WpLike.Backend.Beam` | Reads and writes with beam queries, session stored procedure calls (mssql-simple `callProc` on the same connection and transaction), connection pool |
+| `WpLike.Backend.Beam.Schema` | Table definitions (`Beamable` records; names set with `setEntityName` / `modifyTableFields`; beam-migrate is not used). Instances for `Role` / `PostStatus`. users has two tables: `_users` for reads and updates (without password_hash) and the write-only `_userAccounts` |
 
 ### Library-specific notes
 
@@ -134,9 +140,18 @@ Each backend provides `newRepo :: Config -> IO Repo`, and `app/Main.hs` just doe
   An unconditional `count` (`SELECT COUNT(*)`) is denied on tables with a column DENY (users), so always add an always-true condition.
   Joins and aggregates cannot be written as queries, so read in bulk by a list of keys (`getMany`, `<-.`) or use `rawSql`.
   To receive the `IDENTITY` id from `insert`, the `Id` line needs `default=IDENTITY` (returned via `OUTPUT INSERTED`).
+- **beam (beam-mssql)**: Table definitions name every table and column (beam's default names drop the table prefix: `_userId` would be `id`).
+  IDENTITY keys are `SqlSerial Int32` (`default_` on insert); beam-mssql has no instances for `Int`, so ids and counts are `Int32` (`as_ @Int32`).
+  beam always lists a table's columns (in SELECT and in `OUTPUT INSERTED`), so password_hash is only in the write-only table, and a user insert returns just the id (`runInsertReturningListWith ... _accountId`).
+  `COUNT(*)` on users is denied, so the total of the user list counts a column (`count_ (_userId u)` over the window).
+  `SYSUTCDATETIME()` is a `customExpr_` (beam's `currentTimestamp_` is written as `SYSDATETIME()`, a local time).
+  On the nullable side of a `leftJoin_`, `published_at` (`Maybe UTCTime`) becomes `Maybe (Maybe UTCTime)`, so the comparison needs `just_ (just_ ...)`.
+  beam-mssql sends `Text` as nvarchar, so comparisons with varchar columns (slug, role, status) convert the column (fine for this sample's table sizes).
+  Writes produce plain T-SQL (`UPDATE users SET ... WHERE ...`, `DELETE FROM posts WHERE ...`), and values are always parameters (equal values share one, so the search pattern is sent once).
+  Sessions and password verification use stored procedures through mssql-simple (`callProc`), on the connection beam runs on.
 - **"The last active admin" with direct writes**: When demoting, deactivating, or deleting an admin, first update the active admin rows without changing values (`SET role = role`)
   to take exclusive locks, then count. Merely reading row versions (READ_COMMITTED_SNAPSHOT) could leave no admin if two are demoted at the same time.
-  This is the workaround because neither HRR nor persistent can express lock hints (UPDLOCK), and it also mutually waits with the stored procedures' UPDLOCK / HOLDLOCK.
+  This is the workaround because none of HRR, persistent and beam can express lock hints (UPDLOCK), and it also mutually waits with the stored procedures' UPDLOCK / HOLDLOCK.
 
 ## API
 
@@ -252,7 +267,7 @@ SQLCMD_CONTAINER=mssql SQLCMDPASSWORD='...' APP_PASSWORD='...' WRITER_PASSWORD='
 `test/rules.sh` exercises, via the API, the business rules the stored procedures used to own (duplicates, the last active admin, deleting a user with posts and reassigning them,
 protecting the default category, post edit permissions, determining the publish date/time, deleting sessions on deactivation or password reset, etc.),
 and prints the results (status, error, selected fields) one per line. `test/rules.expected` is the output of `mssql-simple`, which writes via stored procedures;
-the directly-writing `hrr` / `persistent` matching it confirms that they behave the same as the stored procedures.
+the directly-writing `hrr` / `persistent` / `beam` matching it confirms that they behave the same as the stored procedures.
 
 ```bash
 BASE_URL=http://localhost:3000 test/rules.sh | diff test/rules.expected -

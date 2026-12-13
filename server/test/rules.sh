@@ -6,7 +6,7 @@
 #           diff test/rules.expected out.txt
 #
 #   test/rules.expected holds the output of the stored-procedure backend (mssql-simple); this checks
-#   that the backends writing to tables directly (hrr, persistent) produce the same result.
+#   that the backends writing to tables directly (hrr, persistent, beam) produce the same result.
 #   The output contains no ids or timestamps (only whether data exists, or whether values are equal).
 #
 #   Assumes the seed user admin / admin exists and is the only active admin.

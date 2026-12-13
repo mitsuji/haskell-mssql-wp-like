@@ -4,8 +4,8 @@ version:            0.1.0.0
 synopsis:           Shared part of wp-like (API, authentication, JSON, Repo type)
 description:
     The part independent of the DB library. Each backend (../mssql-simple, ../hdbc, ../hrr,
-    ../persistent) implements WpLike.Repo.Repo and starts with WpLike.Server.runServer.
-    Connection settings use mssql-simple's ConnectSettings (shared by all 4 libraries).
+    ../persistent, ../beam) implements WpLike.Repo.Repo and starts with WpLike.Server.runServer.
+    Connection settings use mssql-simple's ConnectSettings (shared by all 5 libraries).
 license:            NONE
 build-type:         Simple
 

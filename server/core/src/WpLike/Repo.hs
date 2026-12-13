@@ -2,7 +2,7 @@
 
 -- | The DB access boundary (a record of functions implemented by a backend)
 --
--- Each backend (mssql-simple, HDBC, HRR, persistent) builds this 'Repo' and
+-- Each backend (mssql-simple, HDBC, HRR, persistent, beam) builds this 'Repo' and
 -- passes it to 'WpLike.Server.runServer'. The API, authentication and JSON are shared ("WpLike.Api").
 --
 -- Common policy:

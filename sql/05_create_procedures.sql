@@ -409,7 +409,7 @@ GO
 
 ------------------------------------------------------------------------------
 -- session_delete_user : deletes all sessions of a user
---   Used by the backends that write tables directly (hrr / persistent in ../server) when a password
+--   Used by the backends that write tables directly (hrr / persistent / beam in ../server) when a password
 --   changes or a user is deactivated (the web roles cannot read or write sessions directly).
 ------------------------------------------------------------------------------
 CREATE OR ALTER PROCEDURE session_delete_user
