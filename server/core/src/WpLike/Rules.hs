@@ -1,6 +1,6 @@
 {-# LANGUAGE NoFieldSelectors #-}
 
--- | Business rules (used by the backends that write tables directly: hrr / persistent)
+-- | Business rules (used by the backends that write tables directly: hrr / persistent / beam)
 --
 -- The input validation and value derivation that the stored procedures (../../sql/05_create_procedures.sql)
 -- perform inside the DB, as pure functions independent of the DB.

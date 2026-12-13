@@ -1,0 +1,7 @@
+-- wp-like backend: beam (beam-mssql)
+--   cabal build / cabal run wp-like-server-beam (in this directory)
+packages: . ../core
+
+-- Pin the Hackage index state for reproducibility (advance this timestamp to update).
+-- Later than the other backends: the upload of beam-mssql 0.1.0.0 (which needs mssql-simple >= 0.7.6).
+index-state: hackage.haskell.org 2026-12-13T12:07:59Z

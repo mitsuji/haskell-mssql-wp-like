@@ -135,7 +135,7 @@ DENY SELECT ON sessions TO app_web_role;
 GO
 
 ------------------------------------------------------------------------------
--- Permissions for the direct-write role (the hrr / persistent backends in ../server)
+-- Permissions for the direct-write role (the hrr / persistent / beam backends in ../server)
 --   app_writer_role is a member of app_web_role (inherits SELECT, EXECUTE and the DENYs above).
 --   It can insert/update/delete in all tables except sessions. Business rules (input validation,
 --   permissions, "the last admin", etc.) are enforced by the app. sessions stays stored-procedure-only.

@@ -1,0 +1,47 @@
+cabal-version:      3.0
+name:               wp-like-beam
+version:            0.1.0.0
+synopsis:           wp-like backend: beam (beam-mssql)
+license:            NONE
+build-type:         Simple
+
+common warnings
+    ghc-options: -Wall -Wcompat -Widentities -Wincomplete-uni-patterns
+                 -Wincomplete-record-updates -Wredundant-constraints
+
+common deps
+    default-language: GHC2021
+    default-extensions:
+        DerivingStrategies
+        DuplicateRecordFields
+        LambdaCase
+        OverloadedRecordDot
+        OverloadedStrings
+    build-depends:
+        base                  >= 4.17 && < 5,
+        wp-like-core
+
+library
+    import:           warnings, deps
+    hs-source-dirs:   src
+    exposed-modules:
+        WpLike.Backend.Beam
+        WpLike.Backend.Beam.Schema
+    build-depends:
+        beam-core             >= 0.11 && < 0.12,
+        beam-mssql            >= 0.1  && < 0.2,
+        mssql-simple          >= 0.7.6 && < 0.8,
+        bytestring            >= 0.11 && < 0.13,
+        containers            >= 0.6  && < 0.8,
+        resource-pool         >= 0.4  && < 0.6,
+        text                  >= 2.0  && < 2.2,
+        time                  >= 1.12 && < 1.15,
+        transformers          >= 0.5  && < 0.7
+
+executable wp-like-server-beam
+    import:           warnings, deps
+    hs-source-dirs:   app
+    main-is:          Main.hs
+    ghc-options:      -threaded -rtsopts -with-rtsopts=-N
+    build-depends:
+        wp-like-beam

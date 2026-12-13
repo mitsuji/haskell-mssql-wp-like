@@ -9,7 +9,7 @@
 #   Required environment variables:
 #     SQLCMDPASSWORD   sa password (for ../sql/setup.sh; SQLCMD_CONTAINER etc. are passed through too)
 #     APP_PASSWORD     password of the web login (created by setup.sh; used by mssql-simple / hdbc)
-#     WRITER_PASSWORD  password of the direct-write login (created by setup.sh; used by hrr / persistent)
+#     WRITER_PASSWORD  password of the direct-write login (created by setup.sh; used by hrr / persistent / beam)
 #   Optional:
 #     PORT (default 3000) / E2E=0 to skip E2E / LOG_DIR (default: a temporary directory)
 #
@@ -27,7 +27,7 @@ LOG_DIR="${LOG_DIR:-$(mktemp -d)}"
 E2E="${E2E:-1}"
 
 backends=("$@")
-[ ${#backends[@]} -eq 0 ] && backends=(mssql-simple hdbc hrr persistent)
+[ ${#backends[@]} -eq 0 ] && backends=(mssql-simple hdbc hrr persistent beam)
 
 server_pid=
 stop_server() {
@@ -58,7 +58,7 @@ for backend in "${backends[@]}"; do
   fi
 
   case "$backend" in
-    hrr | persistent) password=$WRITER_PASSWORD ;;
+    hrr | persistent | beam) password=$WRITER_PASSWORD ;;
     *) password=$APP_PASSWORD ;;
   esac
   WP_LIKE_PORT=$PORT WP_LIKE_DB_PASSWORD=$password setsid ./run.sh "$backend" > "$log.server.log" 2>&1 &

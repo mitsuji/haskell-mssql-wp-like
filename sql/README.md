@@ -22,9 +22,9 @@ DB definitions for a WordPress-alternative blog. Starts with minimal user manage
 | `app_owner` | **User without login** (`WITHOUT LOGIN`) | Owner of schema `app`. Default schema `app`. Scripts 02–05 run with `EXECUTE AS USER = 'app_owner'`, so the source does not need `app.` prefixes. |
 | `app_reader` | **User without login** (`WITHOUT LOGIN`) | Default schema `app`. **SELECT and EXECUTE only** on schema `app` (no insert, update, delete, or DDL). Used in unit tests when calling the stored procedure under test (see "Unit tests" below). `app_owner` has IMPERSONATE permission on this user. |
 | `app_web_role` | Database role | For the web app. **SELECT and EXECUTE** on schema `app`. Has no insert/update/delete permission on tables; writes happen only through stored procedures (ownership chaining). The `users.password_hash` column and the `sessions` table cannot be read directly (read them via `user_get_auth` / `session_get_user`). |
-| `app_writer_role` | Database role | For web apps that write tables directly (`hrr` / `persistent` in `../server`). A member of `app_web_role`, so it inherits its permissions and DENYs as-is, plus **INSERT / UPDATE / DELETE** on `users` / `categories` / `posts` / `post_categories`. Cannot write `sessions` (stored procedures only). |
+| `app_writer_role` | Database role | For web apps that write tables directly (`hrr` / `persistent` / `beam` in `../server`). A member of `app_web_role`, so it inherits its permissions and DENYs as-is, plus **INSERT / UPDATE / DELETE** on `users` / `categories` / `posts` / `post_categories`. Cannot write `sessions` (stored procedures only). |
 | `$(APP_LOGIN)` (default `wp_like_web`) | Login + user | Connection for the Haskell server (`mssql-simple` / `hdbc` in `../server`). Default schema `app`, member of `app_web_role`. You can write `EXEC post_create ...` or `SELECT * FROM fn_post_rows() WHERE ...` without `app.`. |
-| `$(WRITER_LOGIN)` (default `wp_like_writer`) | Login + user | Connection for backends that write tables directly (`hrr` / `persistent`). Default schema `app`, member of `app_writer_role`. Created only when `WRITER_PASSWORD` is specified. |
+| `$(WRITER_LOGIN)` (default `wp_like_writer`) | Login + user | Connection for backends that write tables directly (`hrr` / `persistent` / `beam`). Default schema `app`, member of `app_writer_role`. Created only when `WRITER_PASSWORD` is specified. |
 
 Web app policy:
 
@@ -180,7 +180,7 @@ All dates and times are UTC `datetime2(3)`.
 
 Column types are limited to those mssql-simple (ms-tds) can handle.
 The following is the mapping used when receiving stored procedure results with mssql-simple (`../server/mssql-simple`).
-The other backends (HDBC-mssql, HRR, persistent-mssql) SELECT tables directly and can read varchar as `Text` (`String`) as well (`../server/README.md`).
+The other backends (HDBC-mssql, HRR, persistent-mssql, beam-mssql) SELECT tables directly and can read varchar as `Text` (`String`) as well (`../server/README.md`).
 
 | SQL Server | Haskell |
 |---|---|

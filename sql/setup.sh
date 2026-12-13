@@ -16,7 +16,7 @@
 #     APP_LOGIN            (default: wp_like_web)  login the Haskell server connects as
 #     APP_PASSWORD         (required when running users)
 #     WRITER_LOGIN         (default: wp_like_writer)  login that the backends writing tables
-#                          directly (hrr / persistent in ../server) connect as
+#                          directly (hrr / persistent / beam in ../server) connect as
 #     WRITER_PASSWORD      (optional) WRITER_LOGIN is created only when this is set
 #     ADMIN_PASSWORD_HASH  (default: bcrypt hash of password "admin")
 #

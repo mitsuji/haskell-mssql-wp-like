@@ -1,7 +1,7 @@
 # haskell-mssql-wp-like — Sample web app with Haskell + SQL Server
 
 A sample of a small WordPress-like blog (public site and admin panel) built with Haskell and SQL Server.
-Database access is implemented with four different libraries, and you choose one at startup.
+Database access is implemented with five different libraries, and you choose one at startup.
 
 A walkthrough of this app — how the same features are written with each library — is on the
 [mssql-simple documentation site](https://mitsuji.github.io/mssql-simple/wp-like.html)
@@ -10,7 +10,7 @@ A walkthrough of this app — how the same features are written with each librar
 | Directory | Contents |
 |---|---|
 | [`sql/`](sql/README.md) | SQL Server schema (schema `app`), stored procedures, and tSQLt unit tests. RCSI and snapshot isolation are enabled |
-| [`server/`](server/README.md) | Haskell (Scotty) API server. DB access is chosen from mssql-simple / HDBC-mssql / HRR / persistent-mssql |
+| [`server/`](server/README.md) | Haskell (Scotty) API server. DB access is chosen from mssql-simple / HDBC-mssql / HRR / persistent-mssql / beam-mssql |
 | [`client/`](client/README.md) | Vue 3 + vue-router client (importmap, no build). Served as static files by the server |
 
 ## Running
@@ -28,7 +28,7 @@ SQLCMD_CONTAINER=mssql SQLCMDPASSWORD='<sa password>' APP_PASSWORD='<web passwor
 # 3. Start the server (choose a backend)
 cd ../server
 WP_LIKE_DB_PASSWORD='<web password>' ./run.sh hdbc     # mssql-simple | hdbc (writes via stored procedures)
-WP_LIKE_DB_PASSWORD='<direct-write password>' ./run.sh hrr   # hrr | persistent (the library writes tables directly)
+WP_LIKE_DB_PASSWORD='<direct-write password>' ./run.sh hrr   # hrr | persistent | beam (the library writes tables directly)
 ```
 
 `http://localhost:3000/` is the public site and `http://localhost:3000/admin` is the admin panel (initial user admin / admin; always change it before going to production: `sql/README.md`).
