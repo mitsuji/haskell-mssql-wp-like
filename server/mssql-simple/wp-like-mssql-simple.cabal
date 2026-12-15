@@ -34,8 +34,8 @@ library
         WpLike.Backend.MssqlSimple.Db
         WpLike.Backend.MssqlSimple.Rows
     build-depends:
-        mssql-simple          >= 0.7.3 && < 0.8,
-        ms-tds                >= 0.5  && < 0.6,
+        mssql-simple          >= 0.8 && < 0.9,
+        ms-tds                >= 0.6  && < 0.7,
         resource-pool         >= 0.4  && < 0.6
 
 executable wp-like-server-mssql-simple

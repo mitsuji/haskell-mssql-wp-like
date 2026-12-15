@@ -30,7 +30,7 @@ Policies common to all backends:
 Requires GHC 9.4 or later and cabal (tested with GHC 9.4.7). Each backend is a separate cabal project
 (`<backend>/cabal.project`), so a backend builds even when another one does not support the GHC in use
 (persistent 2.18 requires GHC < 9.14). `cabal build all` in this directory builds them all at once (`cabal.project`).
-`beam/` needs beam-mssql 0.1 from Hackage and mssql-simple >= 0.7.6, so its index state (and that of `cabal.project`) is later than the others'.
+All the projects pin the same Hackage index state: the upload of beam-mssql 0.1.1.0, with ms-tds 0.6 and mssql-simple 0.8.
 
 ```bash
 cd server
